@@ -96,7 +96,7 @@ fn main() {
                     one.fixes += 1; last_fix = now; one.rewritten += x.text.split_whitespace().count(); one.wrong_target += (x.target != me) as usize;
                     for _ in 0..x.backspaces {
                         // pointed=1: one Backspace removes a letter together with its point; pointed=2: one at a time
-                        let c = screen.pop();
+                        let c = Some(screen.pop().expect("a fix deleted more than there is"));
                         if e.cfg.pointed_backspaces == Some(1) && matches!(c, Some('\u{05B9}' | '\u{05C1}')) { screen.pop(); }
                     }
                     screen.extend(x.text.chars()); active = x.target;

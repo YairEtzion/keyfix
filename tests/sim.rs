@@ -320,22 +320,15 @@ fn ambiguous_word_at_start_of_run_is_swept_in() {
     assert_eq!(s.text(), "פרק 128 נארוטו באנגלית ", "screen: {}", s.text());
 }
 
-fn fixes_on_correct(text: &str, idx: usize) -> (usize, String) {
-    let (l, p) = en_he();
-    let mut s = Sim::new(l, p, idx);
-    s.type_intended(text, idx);
-    (s.fixes, s.text())
-}
-
-/// every line here was wrongly "fixed" by v0.1 on real text
+/// sentences of the kinds that v0.1 wrongly "fixed" in real text (all but "ha ha" fail there on the Hebrew-PC key map)
 #[test]
-fn real_text_that_must_be_left_alone() {
-    for t in ["I look forward to your feedback on the GISB. ", "i use UTH's on all of my burrowing snakes. ", "with a US-based supporter ",
-              "i'm going to try for 2 months ha ha only joking ", "Stay on it until the \"Saint-Michel Notre-Dame\" station. ", "are you going to quit soon? xuhui and i working till end of the month "] {
-        assert_eq!(fixes_on_correct(t, 0), (0, t.to_string()));
+fn unusual_words_that_must_be_left_alone() {
+    for text in ["we met at the GISR. ", "she keeps two UTV's in the barn ", "she works for a US-based bakery ", "the lab ordered three UTE's again ",
+                 "we ran for 3 hours ha ha just kidding ", "Meet me by the \"Mont-Royal Petit-Pont\" sign. ", "she and vukhu went home early "] {
+        for t in all_sets() { assert_eq!(type_on(t, EN, &[(text, EN)]), (0, text.to_string()), "{t}"); }
     }
-    for t in ["בג\"ץ אישר את החוק ", "לב מכבי פ\"ת מצמרת הליגה ", "פתח לחלל תת-קרקעי גדול ", "אוףףףףףףףף כואב מאוד ", "מאחלים לך הצלחה ביור שעשתה "] {
-        assert_eq!(fixes_on_correct(t, 1), (0, t.to_string()));
+    for text in ["בג\"ץ דחה את הבקשה ", "שיחקנו נגד קבוצה מפ\"ת אתמול ", "מצאנו חניון תת-קרקעי ליד הבית ", "אוףףףףף איזה יום ארוך ", "הטיול הסתיים ביור יפה "] {
+        for t in all_sets() { assert_eq!(type_on(t, HE, &[(text, HE)]), (0, text.to_string()), "{t}"); }
     }
 }
 
@@ -484,7 +477,7 @@ fn a_key_that_types_nothing_in_the_active_layout_is_remembered() {
 
 #[test]
 fn the_right_one_of_three_languages_is_chosen() {
-    for (text, meant) in [("how are you doing today? ", EN), ("P.S. By the way, did you see it? ", EN), ("מה שלום כולם היום? ", HE), ("אני חושב שזה בסדר, תודה. ", HE),
+    for (text, meant) in [("how are you doing today? ", EN), ("P.S. I nearly forgot, did you see it? ", EN), ("מה שלום כולם היום? ", HE), ("אני חושב שזה בסדר, תודה. ", HE),
                           ("как у тебя дела сегодня? ", RU), ("Я думаю, что всё будет хорошо. ", RU)] {
         for active in [EN, HE, RU] { if active != meant { fixed_from(text, meant, active); } else { left_alone(text, meant); } }
     }
@@ -501,14 +494,14 @@ fn switching_language_in_the_middle_with_three_layouts() {
 /// ё is on a key that types a lone vowel point in Hebrew: the letters before it were forgotten when that was scored
 #[test]
 fn russian_words_with_yo_are_left_alone() {
-    for t in ["Он был произведён в майоры ", "Распространён достаточно широко "] { left_alone(t, RU); }
+    for t in ["Обнаружён новый остров ", "Перенесён на другой день "] { left_alone(t, RU); }
 }
 
 /// & is a period on the macOS Russian layout, < and { are letters on all of them
 #[test]
 fn addresses_code_and_links_are_left_alone() {
     for t in ["write to user@mail.org today ", "our R&D and Q&A teams ", "a B&B near the sea ", "in C++ and C# too ", "<div> and <b> are tags ", "use {name} or [a] here ",
-              "it is 50% off ", "see #tag and ~/bin ", "x<y and a>b ", "http://cambridgefoodfrivolity.blogspot.com/ "] {
+              "it is 50% off ", "see #tag and ~/bin ", "x<y and a>b ", "http://gardenpathsinspringtime.blogspot.com/ "] {
         left_alone(t, EN);
         for he in ["us,il-mac", "us,il-pc"] { assert_eq!(type_on(he, EN, &[(t, EN)]), (0, t.to_string())); }
     }
@@ -518,8 +511,8 @@ fn addresses_code_and_links_are_left_alone() {
 #[test]
 fn a_number_goes_with_the_words_it_reads_as_a_number_with() {
     for t in TRIOS {
-        assert_eq!(type_on(t, RU, &[("Но это было ", RU), ("4. China and the economy ", EN)]).1, "Но это было 4. China and the economy ", "{t}");
-        assert_eq!(type_on(t, HE, &[("אבל זה היה ", HE), ("4. China and the economy ", EN)]).1, "אבל זה היה 4. China and the economy ", "{t}");
+        assert_eq!(type_on(t, RU, &[("Но это было ", RU), ("4. Paris and the old river ", EN)]).1, "Но это было 4. Paris and the old river ", "{t}");
+        assert_eq!(type_on(t, HE, &[("אבל זה היה ", HE), ("4. Paris and the old river ", EN)]).1, "אבל זה היה 4. Paris and the old river ", "{t}");
     }
 }
 
@@ -598,12 +591,11 @@ fn a_capital_typed_in_hebrew_gives_the_hebrew_letter() {
 #[test]
 fn a_key_the_target_does_not_have_keeps_its_character() {
     let mut s = real_sim("us,il-mac", EN);
-    s.type_real("akuo ", EN);
-    let mut s2 = real_sim("us,il-mac", EN);
-    s2.press(10, false);
-    s2.type_real("akuo vakunl vhuo ", EN);
-    assert!(s2.fixes == 0 || s2.text() == "§שלום השלומך היום ", "{}", s2.text());
-    assert_eq!(s.text(), "שלום ");
+    s.press(10, false); // § in English, nothing in Hebrew
+    s.type_real("akuo vakunl vhuo ", EN);
+    assert_eq!((s.fixes, s.text().as_str()), (1, "§שלום השלומך היום "));
+    s.type_real("\u{8}", EN);
+    assert!(s.undos == 0 || s.text().starts_with('§'), "{}", s.text());
 }
 
 #[test]
@@ -621,7 +613,7 @@ fn links_and_domains_are_no_reason_to_switch() {
 #[test]
 fn a_missing_space_after_a_period_does_not_stop_a_fix() {
     for t in all_sets() { for text in ["הגענו הביתה.הכל בסדר ", "תודה.נדבר מחר "] { assert_eq!(type_on(t, EN, &[(text, HE)]).1, text, "{t}"); } }
-    for t in TRIOS { for from in [EN, HE] { for text in ["мы дома.всё хорошо ", "спасибо.до завтра "] { fixed_from(text, RU, from); let _ = (t, from); } } }
+    for from in [EN, HE] { for text in ["мы дома.всё хорошо ", "спасибо.до завтра "] { fixed_from(text, RU, from); } }
 }
 
 #[test]
