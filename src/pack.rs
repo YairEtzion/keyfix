@@ -82,6 +82,8 @@ pub struct TokenScore {
     pub symbols: bool,
     /// a link, path or initials: looks like no language, and is no reason to leave the layout it was typed in
     pub stays: bool,
+    /// a link, an address or a path (`stays` is true too)
+    pub link: bool,
 }
 
 #[derive(Default)]
@@ -182,8 +184,9 @@ impl Pack {
     pub fn score_token(&self, reading: &[char]) -> Option<TokenScore> {
         let text: String = reading.iter().collect();
         let text = text.trim_start_matches(['(', '[', '"', '\'']).trim_end_matches(|c| is_mark(c) || c == ']');
-        if is_link(text) { return Some(TokenScore { ll: LINK, is_word: true, symbols: false, stays: true }); }
-        let stays = is_path(text) || is_dotted(text);
+        if is_link(text) { return Some(TokenScore { ll: LINK, is_word: true, symbols: false, stays: true, link: true }); }
+        let link = is_path(text);
+        let stays = link || is_dotted(text);
         if reading.iter().any(|c| c.is_ascii_digit()) { return None; }
         let symbols = reading.iter().any(|c| NOT_PROSE.contains(*c));
         // "sooooo", "......" say no more than "so", "."
@@ -213,6 +216,6 @@ impl Pack {
             flush(&mut part, &mut ll);
         }
         flush(&mut part, &mut ll);
-        Some(TokenScore { ll, is_word: all_words && !foreign, symbols, stays })
+        Some(TokenScore { ll, is_word: all_words && !foreign, symbols, stays, link })
     }
 }

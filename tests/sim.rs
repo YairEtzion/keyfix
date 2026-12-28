@@ -606,7 +606,9 @@ fn links_and_domains_are_no_reason_to_switch() {
         for t in all_sets() { assert_eq!(type_on(t, EN, &[(text, EN)]), (0, text.to_string()), "{t}"); }
     }
     // the words after a link are still fixed, and the link stays
-    for t in all_sets() { assert_eq!(type_on(t, EN, &[("www.ynet.co.il ", EN), ("זה האתר שלנו ", HE)]).1, "www.ynet.co.il זה האתר שלנו ", "{t}"); }
+    for t in all_sets() { for link in ["www.ynet.co.il ", "dan@mail.com ", "~/Library "] {
+        assert_eq!(type_on(t, EN, &[(link, EN), ("זה כתוב על הדלת שלנו ", HE)]).1, format!("{link}זה כתוב על הדלת שלנו "), "{t}");
+    } }
 }
 
 /// no space after the period: ordinary chat, not a domain

@@ -329,13 +329,15 @@ impl Engine {
                     _ if j > 1 => NUMBER * (self.is_number(t, keys) as i8 - self.is_number(active, keys) as i8) as f32,
                     _ => 0.0,
                 };
-                if m > 0.0 && self.score(active, keys).is_some_and(|a| a.stays) { m = 0.0; }
+                // links and initials are no reason to switch, and a fix never starts with a link: it is retyped only between wrong words
+                let (stays, link) = self.score(active, keys).map_or((false, false), |a| (a.stays, a.link));
+                if stays { m = m.min(0.0); }
                 // "ha ha ha" is one piece of evidence, not three
                 if m > 0.0 && self.run[n - j + 1..].contains(keys) { m = 0.0; }
                 if j == 1 && m <= 0.0 { break; } // the newest word must itself support the switch
                 sum += m;
                 let gain = sum - chance - if j == n && self.from_start { self.cfg.cost_start } else { self.cfg.cost_mid };
-                if gain > best.1 { best = (j, gain); }
+                if gain > best.1 && !link { best = (j, gain); }
             }
             if best.0 > 0 { cands.push((t, best.0, best.1)); }
         }
