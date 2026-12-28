@@ -9,6 +9,8 @@ use crate::layout::{Layout, KC_DELETE, KC_SPACE};
 use crate::pack::{is_mark, Pack, TokenScore};
 
 type Key = (u16, bool);
+/// evidence of a number that reads as one in a single layout only
+const NUMBER: f32 = 3.0;
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct KeyEvent {
@@ -168,6 +170,11 @@ impl Engine {
         Some(t)
     }
 
+    /// digits with ordinary punctuation, or punctuation alone
+    fn is_number(&self, layout: usize, keys: &[Key]) -> bool {
+        keys.iter().all(|&(k, s)| self.layouts[layout].char_for(k, s).map_or(false, |c| c.is_ascii_digit() || is_mark(c) || "-/".contains(c)))
+    }
+
     fn read(&self, layout: usize, keys: &[Key]) -> String {
         keys.iter().map(|&(k, s)| self.layouts[layout].char_for(k, s).unwrap_or('\u{FFFD}')).collect()
     }
@@ -274,6 +281,8 @@ impl Engine {
                     (Some(a), Some(b)) if b.is_word => b.ll - a.ll,
                     (Some(a), Some(_)) if a.symbols => 0.0, // an address or code, unless it is a word in the other layout
                     (Some(a), Some(b)) => (b.ll - a.ll).min(self.cfg.cap_unknown),
+                    // "4." does not say which language it is in, but "4ю" says that it is not this one
+                    _ if j > 1 => NUMBER * (self.is_number(t, keys) as i8 - self.is_number(active, keys) as i8) as f32,
                     _ => 0.0,
                 };
                 // "ha ha ha" is one piece of evidence, not three
