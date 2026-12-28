@@ -320,6 +320,11 @@ fn setup() -> (Engine, Vec<TISInputSourceRef>, Vec<String>, Vec<String>) {
     (Engine::new(layouts, packs), srcs, ids, names)
 }
 
+/// True when this is the executable of an installed KeyFix.app (macOS then grants permissions to the app, not a terminal).
+fn in_app_bundle() -> bool {
+    std::env::current_exe().is_ok_and(|p| p.to_string_lossy().contains(".app/Contents/MacOS/"))
+}
+
 pub fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(|s| s.as_str()) {
@@ -342,6 +347,7 @@ pub fn main() {
             if usable < 2 { println!("\nNeed at least two layouts with language packs for auto-fix. Build more packs with tools/build_pack.py and put them in ~/Library/Application Support/keyfix/packs/"); }
         }
         Some("run") => run(&args[1..]),
+        None if in_app_bundle() => run(&[]), // KeyFix.app was opened
         _ => usage(),
     }
 }
@@ -380,7 +386,8 @@ fn run(args: &[String]) {
         // session tap, head insert, listen-only
         let tap = CGEventTapCreate(1, 0, 1, mask, tap_callback, app as *mut c_void);
         if tap.is_null() {
-            eprintln!("keyfix: could not start the keyboard tap. Grant your terminal app 'Input Monitoring' and 'Accessibility'\n        in System Settings > Privacy & Security, then run again.");
+            let who = if in_app_bundle() { "KeyFix" } else { "your terminal app" };
+            eprintln!("keyfix: could not start the keyboard tap. Grant {who} 'Input Monitoring' and 'Accessibility'\n        in System Settings > Privacy & Security, then run again.");
             std::process::exit(1);
         }
         (*app).tap = tap;

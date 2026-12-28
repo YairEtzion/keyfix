@@ -3,7 +3,20 @@
 Fixes text you typed on the wrong keyboard layout (e.g. `akuo` -> `שלום`), automatically, for **whatever layouts you have installed**.
 English+Hebrew picks between the two; English+French picks between those; three layouts pick among three.
 
-## Run it
+## Install it as an app
+
+```sh
+./tools/install_mac.sh    # builds, signs, installs /Applications/KeyFix.app and opens it; run again to update
+```
+
+It signs with your Developer ID certificate (`SIGN_ID="..."` picks another one), so macOS keeps the permissions across updates.
+On first run allow **KeyFix** in System Settings > Privacy & Security, under **Input Monitoring** and **Accessibility** (called
+**Device Control and Data Access** on macOS 27), then quit it (`pkill -x keyfix`) and open it again.
+It runs in the background with no window or menu-bar icon. `swift tools/make_icon.swift` redraws the icon.
+
+## Run it from a terminal
+
+Quit the app first: two copies would both fix the same text.
 
 ```sh
 cd ~/Documents/github/keyfix
@@ -72,7 +85,7 @@ Tune on `dev.tsv` only. The corpora are not part of this repository; each has it
 ## Known limits (v1)
 
 - Acts on **space** only (never on Return/Tab: by then a chat app has already sent the message).
-- No menu-bar UI yet; it is a command-line agent.
+- No menu-bar UI yet; the app runs in the background.
 - Dead-key layouts (accents typed with a prefix key) are not tracked precisely, so the character count of a fix can be off.
 - Chinese/Japanese/Korean input methods and non-alphabetic scripts are not supported.
 - One- and two-word messages are the weak spot: a short word that is real in both readings ("so"/דם, "to"/אם) is left alone
