@@ -87,6 +87,8 @@ pub struct Engine {
     from_start: bool,
     /// the current word contains something we cannot delete reliably, or began before what we have seen: leave it alone
     poisoned: bool,
+    /// what our last fix (or its undo) left on screen before the words we track
+    behind: String,
     last_active: Option<usize>,
     /// layouts used in this session, the latest first
     recent: Vec<usize>,
@@ -101,7 +103,7 @@ impl Engine {
             layouts,
             packs: packs.into_iter().map(|p| (p.lang.clone(), p)).collect(),
             cfg: Config::default(),
-            run: vec![], cur: vec![], from_start: true, poisoned: false, last_active: None, recent: vec![], last_fix: None, last_key_ms: 0,
+            run: vec![], cur: vec![], from_start: true, poisoned: false, behind: String::new(), last_active: None, recent: vec![], last_fix: None, last_key_ms: 0,
             ignore: HashSet::new(),
         }
     }
@@ -135,7 +137,7 @@ impl Engine {
     /// forget everything in flight (mouse click, focus change, ...)
     pub fn reset(&mut self) { self.restart(true); self.last_fix = None; }
 
-    fn restart(&mut self, from_start: bool) { self.run.clear(); self.cur.clear(); self.from_start = from_start; self.poisoned = false; }
+    fn restart(&mut self, from_start: bool) { self.run.clear(); self.cur.clear(); self.from_start = from_start; self.poisoned = false; self.behind.clear(); }
 
     /// what these keys put on screen in `layout`
     fn on_screen(&self, layout: usize, keys: &[Key]) -> String {
@@ -232,6 +234,7 @@ impl Engine {
             if ev.keycode == KC_DELETE && !(ev.cmd || ev.ctrl || ev.alt) && now_ms.saturating_sub(lf.at_ms) <= self.cfg.undo_ms {
                 for s in &lf.ignore_keys { self.ignore.insert(s.clone()); }
                 self.restart(false);
+                self.behind = lf.original_text.clone();
                 self.last_active = Some(lf.orig_layout);
                 return Action::Undo(Fix { backspaces: lf.fixed_chars, text: lf.original_text, target: lf.orig_layout });
             }
@@ -245,8 +248,17 @@ impl Engine {
             if self.cur.last().map_or(false, |&k| self.backspaces(active, &[k]) > 1) { self.poisoned = true; }
             if self.cur.pop().is_none() {
                 // the space after the previous word is gone: that word is being typed again
-                // (or, if we have not seen one, some word that is on screen: what follows is only the rest of it)
-                match self.run.pop() { Some(w) => self.cur = w, None => { self.restart(false); self.poisoned = true; } }
+                match self.run.pop() {
+                    Some(w) => self.cur = w,
+                    None => {
+                        // back in text we typed: if the cursor is now inside a word, what follows is only the rest of it
+                        let mut behind = std::mem::take(&mut self.behind);
+                        behind.pop();
+                        self.restart(false);
+                        self.poisoned = behind.ends_with(|c| c != ' ');
+                        self.behind = behind;
+                    }
+                }
             }
             return Action::None;
         }
@@ -284,14 +296,17 @@ impl Engine {
         if !allow_fix() { self.restart(false); return Action::None; }
 
         self.restart(false);
+        self.behind = text.clone();
         self.last_active = Some(t);
         self.last_fix = Some(LastFix { at_ms: now_ms, orig_layout: active, original_text, fixed_chars, ignore_keys });
         Action::Fix(Fix { backspaces, text, target: t })
     }
 
-    /// the newest word is capitalised, which its language does not do: Shift made its first letter vanish or come out in Latin.
+    /// the word right after a fix is capitalised, which its language does not do: the user began it before he saw that the layout
+    /// had changed, and Shift made its first letter vanish or come out in Latin.
     /// (Typed twice: the user saw that. More capitals: an acronym. A pointed letter: may well be meant.)
     fn lost_capital(&self, active: usize) -> bool {
+        if self.run.len() != 1 || self.behind.is_empty() { return false; }
         let Some([first, second, rest @ ..]) = self.run.last().map(|k| k.as_slice()) else { return false };
         if first.0 == second.0 || !self.drops_shift(active, *first) || self.layouts[active].multi(first.0, first.1).is_some() { return false; }
         if second.1 || rest.iter().any(|k| self.drops_shift(active, *k)) { return false; }

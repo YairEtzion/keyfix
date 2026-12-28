@@ -572,17 +572,22 @@ fn capitals_become_plain_hebrew_letters() {
 #[test]
 fn a_capital_typed_in_hebrew_gives_the_hebrew_letter() {
     for t in all_sets() {
+        // only right after a fix: elsewhere the capital may be meant ("C" next to a Hebrew word)
+        let after_fix = || { let mut s = real_sim(t, EN); s.type_real("akuo ", EN); assert_eq!((s.fixes, s.active), (1, HE), "{t}"); s };
         let mut s = real_sim(t, HE);
         s.type_real("אבל ", HE);
         s.type_real("Nv ", EN);
-        assert_eq!(s.text(), "אבל מה ", "{t}");
+        assert_eq!(s.fixes, 0, "{t}");
+        let mut s = after_fix();
+        s.type_real("Nv ", EN);
+        assert_eq!(s.text(), "שלום מה ", "{t}");
         s.type_real("\u{8}", HE); // undone, and not done again
-        let back = if t.contains("il-mac") { "אבל ה " } else { "אבל Nה " };
+        let back = if t.contains("il-mac") { "שלום ה " } else { "שלום Nה " };
         assert_eq!((s.undos, s.text().as_str()), (1, back), "{t}");
         s.type_real("Nv ", EN);
-        assert_eq!((s.fixes, s.text()), (1, format!("{back}{}", &back["אבל ".len()..])), "{t}");
+        assert_eq!((s.fixes, s.text()), (2, format!("{back}{}", &back["שלום ".len()..])), "{t}");
         // English words and acronyms are not that; nor is a letter typed again because Shift made it vanish
-        for text in ["TV ", "NBA ", "So "] { let mut s = real_sim(t, HE); s.type_real("אבל ", HE); s.type_real(text, EN); assert!(s.fixes == 0 || s.text().ends_with(text), "{t}: {}", s.text()); }
+        for text in ["TV ", "NBA ", "So "] { let mut s = after_fix(); s.type_real(text, EN); assert!(s.fixes == 1 || s.text().ends_with(text), "{t}: {}", s.text()); }
         let mut s = real_sim(t, HE);
         s.type_real("Nnfui ", EN);
         assert_eq!(s.fixes, 0, "{t}: {}", s.text());
@@ -679,5 +684,32 @@ fn a_held_key_does_not_stall_the_next_space() {
         s.press(KC_SPACE, false);
         assert!(start.elapsed().as_millis() < 100, "{t}: {:?}", start.elapsed());
         assert_eq!(s.fixes, 0);
+    }
+}
+
+/// ю is the period key, so a Russian name can read as "name.it" on the U.S. layout
+#[test]
+fn russian_names_do_not_become_domains() {
+    for t in ["Андрюше ", "спасибо Андрюше ", "привет Катюше от всех ", "Илюше ", "Ванюше ", "Танюше ", "Настюше ", "это был Костюин "] { left_alone(t, RU); }
+    left_alone("חוץמם ", HE);
+}
+
+/// Backspace with nothing tracked (a field cleared after Cmd+A, a click, a fix) must not cost the next word its fix
+#[test]
+fn clearing_the_field_does_not_stop_the_next_fix() {
+    for t in all_sets() {
+        // cleared by Cmd+A, Backspace: the engine sees a shortcut and one Backspace
+        let mut s = real_sim(t, EN);
+        s.type_real("hi there ", EN);
+        s.eng.on_key(KeyEvent { keycode: 0, cmd: true, ..Default::default() }, EN, s.now + 50, false, &mut || true);
+        s.eng.on_key(KeyEvent { keycode: KC_DELETE, ..Default::default() }, EN, s.now + 100, false, &mut || true);
+        s.screen.clear();
+        s.type_real("akuo kfuko ", EN);
+        assert_eq!(s.text(), "שלום לכולם ", "{t}");
+        // everything typed so far, a fix included, deleted one by one
+        s.now += 5000;
+        while !s.screen.is_empty() { s.press(KC_DELETE, false); }
+        s.type_real("hello friend ", EN);
+        assert_eq!(s.text(), "hello friend ", "{t}");
     }
 }

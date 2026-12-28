@@ -53,11 +53,11 @@ fn is_site(s: &str) -> bool {
     let name = |x: &str| !x.is_empty() && x.chars().all(|c| c.is_alphanumeric() || c == '-' || c == '_');
     s.contains('.') && s.split('.').all(name) && s.rsplit('.').next().is_some_and(|e| ENDINGS.contains(&format!(" {e} ")))
 }
-/// a web address, e-mail address or file name
-fn is_link(s: &str) -> bool {
+/// a web or e-mail address that cannot be anything else
+fn is_address(s: &str) -> bool {
     if s.starts_with("http://") || s.starts_with("https://") { return true; }
     if let Some((user, host)) = s.split_once('@') { return user.chars().any(char::is_alphanumeric) && is_site(host); }
-    s.strip_prefix("www.").is_some_and(|x| x.starts_with(char::is_alphanumeric)) || is_site(s.split('/').next().unwrap()) || is_site(s.rsplit('/').next().unwrap())
+    s.strip_prefix("www.").is_some_and(|x| x.starts_with(char::is_alphanumeric))
 }
 /// "/usr/bin", "~/Library", "./run" (not "/word": / is the Q key in Hebrew)
 fn is_path(s: &str) -> bool {
@@ -184,9 +184,12 @@ impl Pack {
     pub fn score_token(&self, reading: &[char]) -> Option<TokenScore> {
         let text: String = reading.iter().collect();
         let text = text.trim_start_matches(['(', '[', '"', '\'']).trim_end_matches(|c| is_mark(c) || c == ']');
-        if is_link(text) { return Some(TokenScore { ll: LINK, is_word: true, symbols: false, stays: true, link: true }); }
-        let link = is_path(text);
+        if is_address(text) { return Some(TokenScore { ll: LINK, is_word: true, symbols: false, stays: true, link: true }); }
+        // a bare "name.it" is no reason to switch to its layout either: that is also what the Russian "Андрюше" reads as
+        let site = is_site(text.split('/').next().unwrap()) || is_site(text.rsplit('/').next().unwrap());
+        let link = site || is_path(text);
         let stays = link || is_dotted(text);
+        if site && reading.iter().any(|c| c.is_ascii_digit()) { return Some(TokenScore { ll: -40.0, is_word: false, symbols: false, stays, link }); }
         if reading.iter().any(|c| c.is_ascii_digit()) { return None; }
         let symbols = reading.iter().any(|c| NOT_PROSE.contains(*c));
         // "sooooo", "......" say no more than "so", "."

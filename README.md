@@ -86,13 +86,13 @@ Tune on the `dev` files only. The corpora are not part of this repository; each 
 ### Hebrew + English
 
 Held-out result on 2026-12-28 with the test set that the script builds now, text exactly as people wrote it, 5,600 sentences
-(63,430 words), the same on the PC-style and the macOS Hebrew layout:
+(63,430 words), on the PC-style and the macOS Hebrew layout (the same unless noted):
 
 | | now |
 |---|---|
 | wrong-layout sentences that end up fully right | 99.9% |
 | wrong fixes in correctly typed text | 0 |
-| the same text in lower case and with typos (44,763 words): sentences fully right / wrong fixes | 99.4% / 8 |
+| the same text in lower case and with typos (44,763 words): sentences fully right / wrong fixes | 99.3% (macOS layout 99.4%) / 8 |
 | only one or two words, typed on the wrong layout: Hebrew / English | 85.4% / 89.4% |
 
 v0.1 was measured once, on an earlier build of this set (5,577 sentences, 63,388 words, PC-style layout): 96.0% fully right and
