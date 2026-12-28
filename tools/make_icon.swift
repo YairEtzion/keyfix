@@ -25,9 +25,9 @@ func squiggle(from: NSPoint, step: CGFloat, amp: CGFloat, halves: Int) -> NSBezi
     return p
 }
 
-/// The icon is itself one keycap (1024 x 1024 canvas, 824 pt body as in Apple's icon grid). Its legend is a typo squiggle
-/// that resolves into a check: curvy = wrong, crisp = right. No letters, so it belongs to no language.
-/// `small` is the 16-64 px cut: one hump, heavier strokes, same silhouette.
+/// The icon is itself one keycap (1024 x 1024 canvas, 824 pt body as in Apple's icon grid). Its legend is a line of
+/// scribbled "text" with the typing cursor after it. No letters, so it belongs to no language.
+/// `small` is the 16-64 px cut: fewer humps, heavier strokes, same silhouette.
 func draw(small: Bool) {
     let body = rounded(NSRect(x: 100, y: 100, width: 824, height: 824), 186)
     shadowed(rgb(0x000000, 0.3), blur: 24, dy: -10) { rgb(0x3021A0).setFill(); body.fill() }
@@ -35,16 +35,15 @@ func draw(small: Bool) {
     let face = rounded(NSRect(x: 160, y: 250, width: 704, height: 638), 138)
     NSGradient(starting: rgb(0x625CF6), ending: rgb(0x4A3EE0))!.draw(in: face, angle: -90)
 
-    let wrong = rgb(0xFFA38B), right = rgb(0xFFFFFF)
-    let check = NSBezierPath()
+    let ink = rgb(0xFFFFFF), cursor = NSBezierPath()
     if small {
-        stroke(squiggle(from: NSPoint(x: 262, y: 575), step: 150, amp: 95, halves: 1), 96, wrong)
-        check.move(to: NSPoint(x: 412, y: 575)); check.line(to: NSPoint(x: 500, y: 445)); check.line(to: NSPoint(x: 762, y: 715))
-        stroke(check, 100, right)
+        stroke(squiggle(from: NSPoint(x: 268, y: 569), step: 152, amp: 84, halves: 2), 92, ink)
+        cursor.move(to: NSPoint(x: 750, y: 410)); cursor.line(to: NSPoint(x: 750, y: 728))
+        stroke(cursor, 92, ink)
     } else {
-        stroke(squiggle(from: NSPoint(x: 238, y: 560), step: 88, amp: 36, halves: 3), 56, wrong)
-        check.move(to: NSPoint(x: 502, y: 560)); check.line(to: NSPoint(x: 584, y: 462)); check.line(to: NSPoint(x: 780, y: 700))
-        stroke(check, 82, right)
+        stroke(squiggle(from: NSPoint(x: 246, y: 569), step: 104, amp: 60, halves: 4), 58, ink)
+        cursor.move(to: NSPoint(x: 778, y: 424)); cursor.line(to: NSPoint(x: 778, y: 714))
+        stroke(cursor, 58, ink)
     }
 }
 
