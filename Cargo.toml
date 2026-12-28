@@ -1,0 +1,23 @@
+[package]
+name = "keyfix"
+version = "0.1.0"
+edition = "2021"
+description = "Auto-fixes text typed on the wrong keyboard layout, for any set of installed layouts"
+
+[lib]
+name = "keyfix"
+path = "src/lib.rs"
+
+[[bin]]
+name = "keyfix"
+path = "src/bin/keyfix.rs"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true
+
+[features]
+# type-check the macOS shim on other platforms: cargo check --features check_macos (no linking)
+check_macos = []

@@ -1,0 +1,284 @@
+//! The detector. Feed it key events; it returns what (if anything) to rewrite.
+//!
+//! It never sees characters from the OS: it keeps (keycode, shift) pairs and re-reads them through
+//! every installed layout that has a language pack, scoring each reading as a word of that language.
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+
+use crate::layout::{Layout, KC_DELETE, KC_SPACE};
+use crate::pack::{Pack, TokenScore};
+
+type Key = (u16, bool);
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct KeyEvent {
+    pub keycode: u16,
+    pub shift: bool,
+    pub cmd: bool,
+    pub ctrl: bool,
+    pub alt: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Fix {
+    /// how many characters to delete before the cursor
+    pub backspaces: usize,
+    /// text to type after deleting
+    pub text: String,
+    /// layout index to switch to afterwards
+    pub target: usize,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Action {
+    None,
+    Fix(Fix),
+    /// user pressed Backspace right after a fix: restore what they typed
+    Undo(Fix),
+}
+
+#[derive(Clone, Debug)]
+pub struct Config {
+    /// max words (ending at the newest one) a single fix may rewrite
+    pub window: usize,
+    /// evidence needed (in nats) when the fix reaches back to where the user started typing: forgetting to switch
+    /// before starting is the usual mistake
+    pub cost_start: f32,
+    /// evidence needed when earlier words on the line are kept as typed: the user was already writing in this layout
+    pub cost_mid: f32,
+    /// holding Shift on a letter means nothing in a script without capitals
+    pub shift_cost: f32,
+    /// a word that is in no dictionary of the target language (a name, slang) can add at most this much evidence:
+    /// spelling patterns alone are not proof
+    pub cap_unknown: f32,
+    /// how many Backspaces remove a key that typed a letter plus a vowel point (Shift+A on the macOS Hebrew layout).
+    /// 2 in Word, Chromium and TextEdit (checked 2026-12-28): the first removes only the point.
+    /// None = not known: words containing one are left alone
+    pub pointed_backspaces: Option<usize>,
+    /// Backspace within this many ms of a fix undoes it
+    pub undo_ms: u64,
+    /// forget the current run after this much typing silence
+    pub idle_ms: u64,
+}
+impl Default for Config {
+    fn default() -> Self { Config { window: 5, cost_start: 6.0, cost_mid: 11.0, shift_cost: 6.0, cap_unknown: 7.0, pointed_backspaces: Some(2), undo_ms: 3000, idle_ms: 15000 } }
+}
+
+struct LastFix {
+    at_ms: u64,
+    orig_layout: usize,
+    original_text: String,
+    fixed_chars: usize,
+    ignore_keys: Vec<String>,
+}
+
+pub struct Engine {
+    layouts: Vec<Layout>,
+    packs: HashMap<String, Arc<Pack>>,
+    pub cfg: Config,
+    run: Vec<Vec<Key>>,
+    cur: Vec<Key>,
+    /// `run` starts where the user started typing (nothing was dropped or fixed before it)
+    from_start: bool,
+    /// the current word contains something we cannot delete reliably: leave it alone
+    poisoned: bool,
+    last_active: Option<usize>,
+    last_fix: Option<LastFix>,
+    last_key_ms: u64,
+    ignore: HashSet<String>,
+}
+
+impl Engine {
+    pub fn new(layouts: Vec<Layout>, packs: Vec<Arc<Pack>>) -> Engine {
+        Engine {
+            layouts,
+            packs: packs.into_iter().map(|p| (p.lang.clone(), p)).collect(),
+            cfg: Config::default(),
+            run: vec![], cur: vec![], from_start: true, poisoned: false, last_active: None, last_fix: None, last_key_ms: 0,
+            ignore: HashSet::new(),
+        }
+    }
+    pub fn layouts(&self) -> &[Layout] { &self.layouts }
+    pub fn has_pack(&self, lang: &str) -> bool { self.packs.contains_key(lang) }
+    pub fn add_ignore(&mut self, word: &str) { self.ignore.insert(word.to_lowercase()); }
+    pub fn ignored(&self) -> impl Iterator<Item = &String> { self.ignore.iter() }
+
+    /// diagnostics: per-layout score of a token typed as these keys (None = ignored as non-prose)
+    pub fn explain(&self, keys: &[(u16, bool)]) -> Vec<(String, String, Option<TokenScore>)> {
+        (0..self.layouts.len()).map(|i| {
+            let r = self.read(i, keys);
+            let sc = self.score(i, keys);
+            (self.layouts[i].name.clone(), r, sc)
+        }).collect()
+    }
+
+    /// debug aid: one line per word the next decision will look at, with every layout's reading and score
+    pub fn trace(&self) -> Vec<String> {
+        let mut words: Vec<&Vec<Key>> = self.run.iter().collect();
+        if !self.cur.is_empty() { words.push(&self.cur); }
+        let skip = words.len().saturating_sub(self.cfg.window);
+        words[skip..].iter().map(|k| {
+            self.explain(k).iter().map(|(name, r, sc)| match sc {
+                Some(sc) => format!("{name}:{r:?} {:.1}{}", sc.ll, if sc.is_word { " word" } else { "" }),
+                None => format!("{name}:{r:?} -"),
+            }).collect::<Vec<_>>().join("  |  ")
+        }).collect()
+    }
+
+    /// forget everything in flight (mouse click, focus change, ...)
+    pub fn reset(&mut self) { self.restart(true); self.last_fix = None; }
+
+    fn restart(&mut self, from_start: bool) { self.run.clear(); self.cur.clear(); self.from_start = from_start; self.poisoned = false; }
+
+    /// what these keys put on screen in `layout`
+    fn on_screen(&self, layout: usize, keys: &[Key]) -> String {
+        keys.iter().map(|&(k, s)| match self.layouts[layout].multi(k, s) {
+            Some(t) => t.to_string(),
+            None => self.layouts[layout].char_for(k, s).map_or(String::new(), |c| c.to_string()),
+        }).collect()
+    }
+    /// how many Backspaces remove that again
+    fn backspaces(&self, layout: usize, keys: &[Key]) -> usize {
+        keys.iter().map(|&(k, s)| match self.layouts[layout].multi(k, s) {
+            Some(_) => self.cfg.pointed_backspaces.unwrap_or(1),
+            None => self.layouts[layout].char_for(k, s).is_some() as usize,
+        }).sum()
+    }
+
+    /// Shift+letter: a capital in the layouts that have capitals
+    fn is_capital(&self, (k, s): Key) -> bool {
+        s && self.layouts.iter().any(|l| self.packs.get(&l.lang).map_or(false, |p| p.cased) && l.char_for(k, true).map_or(false, |c| c.is_uppercase()))
+    }
+
+    /// ln P(the user meant these keys as text in `layout`)
+    fn score(&self, layout: usize, keys: &[Key]) -> Option<TokenScore> {
+        let pack = self.packs.get(&self.layouts[layout].lang)?;
+        let caps = keys.iter().filter(|&&k| self.is_capital(k)).count();
+        let reading: Vec<char> = if pack.cased { self.read_lower(layout, keys) } else {
+            // judge the letters by their unshifted keys; Shift itself is charged below
+            keys.iter().map(|&(k, s)| self.layouts[layout].char_for(k, s && !self.is_capital((k, s))).unwrap_or('\u{FFFD}')).collect()
+        };
+        let mut t = pack.score_token(&reading)?;
+        if caps > 0 { t.ll -= if pack.cased { 1.5 } else { self.cfg.shift_cost + caps as f32 }; }
+        Some(t)
+    }
+
+    fn read(&self, layout: usize, keys: &[Key]) -> String {
+        keys.iter().map(|&(k, s)| self.layouts[layout].char_for(k, s).unwrap_or('\u{FFFD}')).collect()
+    }
+    fn read_lower(&self, layout: usize, keys: &[Key]) -> Vec<char> {
+        self.read(layout, keys).chars().flat_map(|c| c.to_lowercase()).collect()
+    }
+
+    /// `allow_fix` is asked only when a fix is about to fire (cheap place for "is this app excluded?").
+    pub fn on_key(&mut self, ev: KeyEvent, active: usize, now_ms: u64, suppressed: bool, allow_fix: &mut dyn FnMut() -> bool) -> Action {
+        if suppressed {
+            self.reset();
+            self.last_active = Some(active);
+            return Action::None;
+        }
+        if self.last_active != Some(active) {
+            // a layout the user has just picked himself is probably the one he wants: ask for more evidence
+            let first = self.last_active.replace(active).is_none();
+            self.reset();
+            self.from_start = first;
+        } else if now_ms.saturating_sub(self.last_key_ms) > self.cfg.idle_ms {
+            self.reset();
+        }
+        self.last_key_ms = now_ms;
+
+        if let Some(lf) = self.last_fix.take() {
+            if ev.keycode == KC_DELETE && !(ev.cmd || ev.ctrl || ev.alt) && now_ms.saturating_sub(lf.at_ms) <= self.cfg.undo_ms {
+                for s in &lf.ignore_keys { self.ignore.insert(s.clone()); }
+                self.restart(false);
+                self.last_active = Some(lf.orig_layout);
+                return Action::Undo(Fix { backspaces: lf.fixed_chars, text: lf.original_text, target: lf.orig_layout });
+            }
+        }
+        if ev.cmd || ev.ctrl || ev.alt { self.restart(true); return Action::None; }
+        if ev.keycode == KC_SPACE { return self.on_space(active, now_ms, allow_fix); }
+        if ev.keycode == KC_DELETE {
+            // keys that typed nothing disappear together with the character before them
+            while let Some(&(k, s)) = self.cur.last() { if self.backspaces(active, &[(k, s)]) > 0 { break; } self.cur.pop(); }
+            // half of a pointed letter is still on screen: no longer sure what is there
+            if self.cur.last().map_or(false, |&k| self.backspaces(active, &[k]) > 1) { self.poisoned = true; }
+            if self.cur.pop().is_none() {
+                // the space after the previous word is gone: that word is being typed again
+                match self.run.pop() { Some(w) => self.cur = w, None => self.restart(false) }
+            }
+            return Action::None;
+        }
+        let key = (ev.keycode, ev.shift);
+        if self.layouts[active].multi(key.0, key.1).is_some() {
+            if self.cfg.pointed_backspaces.is_none() { self.poisoned = true; } else { self.cur.push(key); }
+            return Action::None;
+        }
+        match self.layouts[active].char_for(key.0, key.1) {
+            Some(c) if !c.is_control() && c != ' ' => self.cur.push(key),
+            // some layouts type nothing for Shift+letter; the user still meant something by it
+            None if self.is_capital(key) => self.cur.push(key),
+            _ => self.restart(true), // return, tab, arrows, escape, function keys ...
+        }
+        Action::None
+    }
+
+    fn on_space(&mut self, active: usize, now_ms: u64, allow_fix: &mut dyn FnMut() -> bool) -> Action {
+        if self.poisoned { self.restart(false); return Action::None; }
+        if self.cur.is_empty() { self.restart(false); return Action::None; }
+        let tok = std::mem::take(&mut self.cur);
+        self.run.push(tok);
+        if self.run.len() > self.cfg.window { self.run.remove(0); self.from_start = false; }
+        let Some((t, j)) = self.decide(active) else { return Action::None };
+
+        let n = self.run.len();
+        let toks = &self.run[n - j..];
+        let ignore_keys: Vec<String> = toks.iter().map(|k| self.read_lower(active, k).into_iter().collect()).collect();
+        if ignore_keys.iter().any(|s| self.ignore.contains(s)) { return Action::None; }
+        let original_text = toks.iter().map(|k| self.on_screen(active, k)).collect::<Vec<_>>().join(" ") + " ";
+        let fixed = toks.iter().map(|k| self.on_screen(t, k)).collect::<Vec<_>>().join(" ") + " ";
+        let count = |layout: usize| toks.iter().map(|k| self.backspaces(layout, k) + 1).sum::<usize>(); // +1: the space
+        let (toks_back, fixed_back) = (count(active), count(t));
+        if !allow_fix() { self.restart(false); return Action::None; }
+
+        self.restart(false);
+        self.last_active = Some(t);
+        let backspaces = toks_back;
+        self.last_fix = Some(LastFix { at_ms: now_ms, orig_layout: active, original_text, fixed_chars: fixed_back, ignore_keys });
+        Action::Fix(Fix { backspaces, text: fixed, target: t })
+    }
+
+    /// returns (target layout, number of trailing words to rewrite)
+    ///
+    /// Each word's margin is ln P(keys | target language) - ln P(keys | active language). A fix of the last j words must
+    /// beat the cost of supposing the user forgot to switch exactly there.
+    fn decide(&self, active: usize) -> Option<(usize, usize)> {
+        let lang_a = self.layouts[active].lang.as_str();
+        if !self.has_pack(lang_a) { return None; }
+        let n = self.run.len();
+        let mut seen: HashSet<&str> = HashSet::from([lang_a]);
+        let mut cands: Vec<(usize, usize, f32)> = vec![];
+        for t in 0..self.layouts.len() {
+            let lang = self.layouts[t].lang.as_str();
+            if t == active || !self.has_pack(lang) || !seen.insert(lang) { continue; }
+            let (mut sum, mut best) = (0.0f32, (0usize, 0.0f32));
+            for j in 1..=n {
+                let keys = &self.run[n - j];
+                let mut m = match (self.score(active, keys), self.score(t, keys)) {
+                    (Some(a), Some(b)) if b.is_word => b.ll - a.ll,
+                    (Some(a), Some(b)) => (b.ll - a.ll).min(self.cfg.cap_unknown),
+                    _ => 0.0,
+                };
+                // "ha ha ha" is one piece of evidence, not three
+                if m > 0.0 && self.run[n - j + 1..].contains(keys) { m = 0.0; }
+                if j == 1 && m <= 0.0 { break; } // the newest word must itself support the switch
+                sum += m;
+                let gain = sum - if j == n && self.from_start { self.cfg.cost_start } else { self.cfg.cost_mid };
+                if gain > best.1 { best = (j, gain); }
+            }
+            if best.0 > 0 { cands.push((t, best.0, best.1)); }
+        }
+        cands.sort_by(|a, b| b.2.partial_cmp(&a.2).unwrap());
+        if cands.len() > 1 && cands[0].2 - cands[1].2 < 2.0 { return None; }
+        cands.first().map(|c| (c.0, c.1))
+    }
+}
