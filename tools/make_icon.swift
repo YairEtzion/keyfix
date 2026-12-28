@@ -11,57 +11,65 @@ func shadowed(_ color: NSColor, blur: CGFloat, dy: CGFloat, _ draw: () -> Void) 
     draw()
     NSGraphicsContext.restoreGraphicsState()
 }
-/// Centers the glyph's actual outline (not its line box) on a point.
-func glyph(_ text: String, font: NSFont, color: NSColor, center: NSPoint) {
-    let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: color]))
-    let ctx = NSGraphicsContext.current!.cgContext
-    let b = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
-    ctx.textPosition = CGPoint(x: center.x - b.midX, y: center.y - b.midY)
-    CTLineDraw(line, ctx)
+func stroke(_ p: NSBezierPath, _ width: CGFloat, _ color: NSColor) {
+    p.lineWidth = width; p.lineCapStyle = .round; p.lineJoinStyle = .round
+    color.setStroke(); p.stroke()
 }
-func keycap(_ r: NSRect, side: NSColor, top: NSGradient, text: String, font: NSFont, ink: NSColor, shift: NSSize = .zero) {
-    shadowed(rgb(0x0B1038, 0.45), blur: 40, dy: -18) { side.setFill(); rounded(r, 84).fill() }
-    let face = NSRect(x: r.minX + 22, y: r.minY + 52, width: r.width - 44, height: r.height - 70)
-    top.draw(in: rounded(face, 66), angle: -90)
-    glyph(text, font: font, color: ink, center: NSPoint(x: face.midX + shift.width, y: face.midY + shift.height))
+/// `halves` alternating humps from `from`, each `step` wide and `amp` high.
+func squiggle(from: NSPoint, step: CGFloat, amp: CGFloat, halves: Int) -> NSBezierPath {
+    let p = NSBezierPath(); p.move(to: from)
+    for i in 0..<halves {
+        let x = from.x + step * CGFloat(i), y = from.y + (i % 2 == 0 ? 1 : -1) * amp * 4 / 3
+        p.curve(to: NSPoint(x: x + step, y: from.y), controlPoint1: NSPoint(x: x + step * 0.364, y: y), controlPoint2: NSPoint(x: x + step * 0.636, y: y))
+    }
+    return p
 }
 
-func draw() { // 1024 x 1024 canvas, 824 pt body as in Apple's icon grid
+/// The icon is itself one keycap (1024 x 1024 canvas, 824 pt body as in Apple's icon grid). Its legend is a typo squiggle
+/// that resolves into a check: curvy = wrong, crisp = right. No letters, so it belongs to no language.
+/// `small` is the 16-64 px cut: one hump, heavier strokes, same silhouette.
+func draw(small: Bool) {
     let body = rounded(NSRect(x: 100, y: 100, width: 824, height: 824), 186)
-    shadowed(rgb(0x000000, 0.3), blur: 24, dy: -10) { rgb(0x3B4FE0).setFill(); body.fill() }
-    NSGradient(starting: rgb(0x6C8BFF), ending: rgb(0x3A2FC4))!.draw(in: body, angle: -90)
+    shadowed(rgb(0x000000, 0.3), blur: 24, dy: -10) { rgb(0x3021A0).setFill(); body.fill() }
+    NSGradient(starting: rgb(0x3D2EC0), ending: rgb(0x3021A0))!.draw(in: body, angle: -90)
+    let face = rounded(NSRect(x: 160, y: 250, width: 704, height: 638), 138)
+    NSGradient(starting: rgb(0x625CF6), ending: rgb(0x4A3EE0))!.draw(in: face, angle: -90)
 
-    // back key: the wrong letter, muted.  front key: the right one.
-    keycap(NSRect(x: 190, y: 440, width: 370, height: 390), side: rgb(0x2C2A93),
-           top: NSGradient(starting: rgb(0x6A78EC), ending: rgb(0x5058D0))!,
-           text: "A", font: .systemFont(ofSize: 200, weight: .semibold), ink: rgb(0xFFFFFF, 0.8),
-           shift: NSSize(width: -52, height: 26)) // keep the letter clear of the front key
-    keycap(NSRect(x: 394, y: 190, width: 440, height: 460), side: rgb(0xB9C0E6),
-           top: NSGradient(starting: rgb(0xFFFFFF), ending: rgb(0xEEF1FF))!,
-           text: "א", font: NSFont(name: "ArialHebrew-Bold", size: 450) ?? .systemFont(ofSize: 390, weight: .bold), ink: rgb(0x3A2FC4))
+    let wrong = rgb(0xFFA38B), right = rgb(0xFFFFFF)
+    let check = NSBezierPath()
+    if small {
+        stroke(squiggle(from: NSPoint(x: 262, y: 575), step: 150, amp: 95, halves: 1), 96, wrong)
+        check.move(to: NSPoint(x: 412, y: 575)); check.line(to: NSPoint(x: 500, y: 445)); check.line(to: NSPoint(x: 762, y: 715))
+        stroke(check, 100, right)
+    } else {
+        stroke(squiggle(from: NSPoint(x: 238, y: 560), step: 88, amp: 36, halves: 3), 56, wrong)
+        check.move(to: NSPoint(x: 502, y: 560)); check.line(to: NSPoint(x: 584, y: 462)); check.line(to: NSPoint(x: 780, y: 700))
+        stroke(check, 82, right)
+    }
 }
 
-func png(_ px: Int) -> Data {
+func png(_ px: Int, small: Bool = false, from master: NSImage? = nil) -> Data {
     let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: px, pixelsHigh: px, bitsPerSample: 8, samplesPerPixel: 4,
                                hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
     NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
     // shadows ignore the transform, so draw once at full size and scale the picture down
-    if px == 1024 { draw() } else {
+    if let master {
         NSGraphicsContext.current!.imageInterpolation = .high
         master.draw(in: NSRect(x: 0, y: 0, width: px, height: px))
-    }
+    } else { draw(small: small) }
     NSGraphicsContext.current!.flushGraphics()
     return rep.representation(using: .png, properties: [:])!
 }
-let full = png(1024)
-let master = NSImage(data: full)!
+let full = png(1024), fullImage = NSImage(data: full)!
+let smallImage = NSImage(data: png(1024, small: true))!
+func scaled(_ px: Int) -> Data { px == 1024 ? full : png(px, small: px <= 64, from: px <= 64 ? smallImage : fullImage) }
 
 let fm = FileManager.default
 let set = fm.temporaryDirectory.appendingPathComponent("KeyFix-\(getpid()).iconset")
 try fm.createDirectory(at: set, withIntermediateDirectories: true)
 for s in [16, 32, 128, 256, 512] {
-    try png(s).write(to: set.appendingPathComponent("icon_\(s)x\(s).png"))
-    try (s == 512 ? full : png(s * 2)).write(to: set.appendingPathComponent("icon_\(s)x\(s)@2x.png"))
+    try scaled(s).write(to: set.appendingPathComponent("icon_\(s)x\(s).png"))
+    try scaled(s * 2).write(to: set.appendingPathComponent("icon_\(s)x\(s)@2x.png"))
 }
 let p = Process()
 p.executableURL = URL(fileURLWithPath: "/usr/bin/iconutil")
