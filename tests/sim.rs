@@ -579,6 +579,8 @@ fn a_capital_typed_in_hebrew_gives_the_hebrew_letter() {
         s.type_real("\u{8}", HE); // undone, and not done again
         let back = if t.contains("il-mac") { "אבל ה " } else { "אבל Nה " };
         assert_eq!((s.undos, s.text().as_str()), (1, back), "{t}");
+        s.type_real("Nv ", EN);
+        assert_eq!((s.fixes, s.text()), (1, format!("{back}{}", &back["אבל ".len()..])), "{t}");
         // English words and acronyms are not that; nor is a letter typed again because Shift made it vanish
         for text in ["TV ", "NBA ", "So "] { let mut s = real_sim(t, HE); s.type_real("אבל ", HE); s.type_real(text, EN); assert!(s.fixes == 0 || s.text().ends_with(text), "{t}: {}", s.text()); }
         let mut s = real_sim(t, HE);

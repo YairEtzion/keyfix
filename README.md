@@ -164,7 +164,7 @@ sentences lose 0.1 points.
 - Code and formulas ("x.n = y.n") read as Russian letters more often than as Hebrew ones. Terminals and code editors are excluded
   by default; in other apps, expect a wrong fix now and then.
 - A correct number, symbol or abbreviation right before wrong-layout words is retyped with them: "$100 ghbdtn" becomes
-  "%100 привет", "R&D akuo" becomes "ר₪ג שלום".
+  "%100 привет", "1,000 akuo kfuko" becomes "1ת000 שלום לכולם".
 - An unknown name or slang as the very first word can be flipped by mistake (Backspace undoes it).
 - Shift+A, C, K and U on the macOS Hebrew layout are assumed to need two Backspaces. In an app where one is enough, fixing a word
   that starts with them would delete one character too many (see `--pointed-backspaces`).
