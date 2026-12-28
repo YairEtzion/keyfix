@@ -11,6 +11,8 @@ use crate::pack::{is_mark, Pack, TokenScore};
 type Key = (u16, bool);
 /// evidence of a number that reads as one in a single layout only
 const NUMBER: f32 = 3.0;
+/// what a word with symbols in it (an address, code) can add at most, unless it is a dictionary word in the other layout
+const CAP_SYMBOLS: f32 = 4.0;
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct KeyEvent {
@@ -175,6 +177,12 @@ impl Engine {
         keys.iter().all(|&(k, s)| self.layouts[layout].char_for(k, s).map_or(false, |c| c.is_ascii_digit() || is_mark(c) || "-/".contains(c)))
     }
 
+    /// lone letters with something between them ("R&D", "B&B"): on another layout they too can all be words
+    fn is_initials(&self, layout: usize, keys: &[Key]) -> bool {
+        let letter: Vec<bool> = keys.iter().map(|&(k, s)| self.layouts[layout].char_for(k, s).map_or(false, char::is_alphabetic)).collect();
+        letter.iter().filter(|l| **l).count() > 1 && !letter.windows(2).any(|w| w[0] && w[1])
+    }
+
     fn read(&self, layout: usize, keys: &[Key]) -> String {
         keys.iter().map(|&(k, s)| self.layouts[layout].char_for(k, s).unwrap_or('\u{FFFD}')).collect()
     }
@@ -278,8 +286,9 @@ impl Engine {
                 let keys = &self.run[n - j];
                 let mut m = match (self.score(active, keys), self.score(t, keys)) {
                     (Some(_), Some(b)) if b.symbols => 0.0,
+                    // an address or code, unless it is a word in the other layout: some evidence, never enough alone
+                    (Some(a), Some(b)) if a.symbols && (!b.is_word || self.is_initials(t, keys)) => (b.ll - a.ll).min(CAP_SYMBOLS),
                     (Some(a), Some(b)) if b.is_word => b.ll - a.ll,
-                    (Some(a), Some(_)) if a.symbols => 0.0, // an address or code, unless it is a word in the other layout
                     (Some(a), Some(b)) => (b.ll - a.ll).min(self.cfg.cap_unknown),
                     // "4." does not say which language it is in, but "4ю" says that it is not this one
                     _ if j > 1 => NUMBER * (self.is_number(t, keys) as i8 - self.is_number(active, keys) as i8) as f32,

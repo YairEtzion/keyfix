@@ -10,6 +10,8 @@ const P_AFFIX: f32 = 0.02;
 /// and it is weak evidence against what he typed: on another layout the same key can be a letter or a comma
 const NOT_PROSE: &str = "@\\_#%&=+~|<>{}^*$\u{20AA}\u{2116}";
 const SYMBOL_COST: f32 = -4.0;
+/// a link, whatever its letters look like
+const LINK: f32 = -12.0;
 /// ln(frequency) by ln(rank), averaged over the languages we ship: packs store rank order only
 const ZIPF: [(f32, f32); 6] = [(0.0, -3.3), (3.1, -5.4), (6.7, -8.9), (9.1, -11.6), (10.3, -13.3), (11.6, -15.6)];
 
@@ -143,6 +145,7 @@ impl Pack {
     /// Some(x) => ln P(token) (higher = more plausible), whether every word in it is a dictionary word, and whether it has
     /// characters that do not belong in prose.
     pub fn score_token(&self, reading: &[char]) -> Option<TokenScore> {
+        if reading.windows(3).any(|w| w == [':', '/', '/']) { return Some(TokenScore { ll: LINK, is_word: true, symbols: false }); }
         if reading.iter().any(|c| c.is_ascii_digit()) { return None; }
         let symbols = reading.iter().any(|c| NOT_PROSE.contains(*c));
         // "sooooo", "......" say no more than "so", "."
