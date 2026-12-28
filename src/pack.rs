@@ -6,8 +6,8 @@ use std::hash::{BuildHasherDefault, Hasher};
 const P_OOV: f32 = 0.03;
 /// a listed word carrying a productive affix we know about (Hebrew ו/ש/ה/ב/ל/מ/כ, English 's)
 const P_AFFIX: f32 = 0.02;
-/// chars that do not belong in prose (handles, links, code). A reading with one of them is never typed for the user,
-/// and it is weak evidence against what he typed: on another layout the same key can be a letter or a comma
+/// chars that do not belong in prose (handles, links, code). A reading with one of them is never a reason to switch to its
+/// layout, but it can be one to leave it: on another layout the same key may be a letter or a comma
 const NOT_PROSE: &str = "@\\_#%&=+~|<>{}^*$\u{20AA}\u{2116}";
 const SYMBOL_COST: f32 = -4.0;
 /// a link, whatever its letters look like
