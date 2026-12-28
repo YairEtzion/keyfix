@@ -46,7 +46,8 @@ Try it in **TextEdit or Notes**. Terminals and code editors are excluded by defa
    another layout, it deletes them, types the other reading, and switches the layout. Changing words in the middle of a
    line needs more evidence than changing them from where you started typing. With three languages the target must also beat
    the third one clearly; if it does not, nothing happens until later words decide.
-4. Passwords (secure input), URLs, numbers, shortcuts, mouse clicks and layout switches you make yourself reset it.
+4. Passwords (secure input), shortcuts, mouse clicks and layout switches you make yourself reset it. Numbers, addresses
+   and code are no reason to switch by themselves, but they are retyped together with the wrong words around them.
 
 Language packs live in `packs/` (English, Hebrew and Russian are compiled in; others are loaded from
 `~/Library/Application Support/keyfix/packs/` or `./packs/`). Build more with:
@@ -118,7 +119,10 @@ Wrong fixes in correctly typed text:
 | Russian | 52,119 | 12 | 0 |
 | English | 44,983 | 1 | 1 |
 | lower case, with typos (all three) | 130,233 | 99 | 6 |
-| with symbols, links, addresses (all three) | 5,064 | 2 | 2 |
+| Hebrew and Russian with symbols, links, addresses | 1,149 | 2 | 0 |
+| English with symbols, links, addresses | 3,915 | 0 | 2 |
+
+(Part of the English text messages here were used to tune the first, two-language version; see the note above.)
 
 The "Russian - PC" and "Hebrew - PC" layouts give the same totals to within 0.1 points. The larger `dev` files, which the engine was tuned on, have 9 wrong fixes in 399,000 correctly typed words.
 
