@@ -2,6 +2,7 @@
 
 Fixes text you typed on the wrong keyboard layout (e.g. `akuo` -> `שלום`), automatically, for **whatever layouts you have installed**.
 English+Hebrew picks between the two; English+French picks between those; three layouts pick among three.
+English, Hebrew and Russian work out of the box, in any combination, and are measured together below.
 
 ## Install it as an app
 
@@ -43,10 +44,12 @@ Try it in **TextEdit or Notes**. Terminals and code editors are excluded by defa
 3. Each reading gets a probability: word frequency, common affixes (Hebrew ו/ש/ה/ב/ל/מ/כ, English 's), a letter model for
    unknown words, and what punctuation and capitals usually do. If the last few words together are clearly more likely in
    another layout, it deletes them, types the other reading, and switches the layout. Changing words in the middle of a
-   line needs more evidence than changing them from where you started typing.
-4. Passwords (secure input), URLs, numbers, shortcuts, mouse clicks and layout switches you make yourself reset it.
+   line needs more evidence than changing them from where you started typing. With three languages the target must also beat
+   the third one clearly; if it does not, nothing happens until later words decide.
+4. Passwords (secure input), shortcuts, mouse clicks and layout switches you make yourself reset it. Numbers, addresses
+   and code are no reason to switch by themselves, but they are retyped together with the wrong words around them.
 
-Language packs live in `packs/` (English and Hebrew are compiled in; others are loaded from
+Language packs live in `packs/` (English, Hebrew and Russian are compiled in; others are loaded from
 `~/Library/Application Support/keyfix/packs/` or `./packs/`). Build more with:
 
 ```sh
@@ -64,9 +67,18 @@ v0.1 got wrong. `cargo check --features check_macos` type-checks the macOS shim 
 The numbers that count come from real text the engine was never tuned on:
 
 ```sh
-python3 tools/real_cases.py bench            # downloads public corpora and writes bench/dev.tsv and bench/test.tsv
-cargo run --release --example realtext -- bench/test.tsv pc    # also: same, mac (what Shift+letter types in Hebrew)
+python3 tools/real_cases.py bench            # downloads public corpora and writes bench/{dev,test}{,_ru,_sym}.tsv
+# Hebrew + English, two layouts (also: same, mac = what Shift+letter types in Hebrew)
+cargo run --release --example realtext -- bench/test.tsv pc
+# Hebrew + Russian + English, real key maps of the macOS layouts (also: il-pc, ru-pc, ru-iso, ru-phonetic)
+cargo run --release --example realtext -- bench/test.tsv bench/test_ru.tsv bench/test_sym.tsv us,il-mac,ru-mac --summary
 ```
+
+`_ru` holds everything that involves Russian (news, wiki, reviews, questions and answers, social media comments), `_sym` the lines with
+`@ # & % / < >` and the like, which the other files leave out. Emoji and @names are removed from the Russian comments.
+Tune on the `dev` files only. The corpora are not part of this repository; each has its own licence.
+
+### Hebrew + English
 
 Held-out result on 2026-12-28, text exactly as people wrote it (5,577 sentences, 63,388 words), PC-style layout:
 
@@ -80,7 +92,43 @@ vowel point. Removing one takes two Backspaces in Word, Chromium and TextEdit, a
 layout too). If an app removes the whole letter at once, run with `--pointed-backspaces 1`.
 
 (The text messages were split at random for that run, so a rebuilt `test.tsv` contains some that were used for tuning.)
-Tune on `dev.tsv` only. The corpora are not part of this repository; each has its own licence.
+
+### Hebrew + Russian + English, all three installed
+
+Held-out result on 2026-12-28 with the macOS layouts U.S., Hebrew and Russian. "Before" is the engine that was tuned for Hebrew and
+English only, with the Russian pack added. Sentences that end up fully right, as people wrote them:
+
+| meant | typed on | sentences | before | now |
+|---|---|---|---|---|
+| Hebrew | English | 1,556 | 95.1% | 99.7% |
+| Hebrew | Russian | 1,556 | 95.9% | 99.7% |
+| Russian | English | 5,125 | 99.3% | 99.9% |
+| Russian | Hebrew | 5,125 | 99.5% | 100.0% (2 wrong) |
+| English | Hebrew | 4,044 | 99.7% | 99.8% |
+| English | Russian | 4,044 | 99.8% | 99.8% |
+| **all** | | 21,450 | 99.0% | 99.9% |
+| lower case, with typos | | 25,938 | 98.9% | 99.6% |
+| only one or two words | | 13,664 | 83.3% | 86.9% |
+| language changes after 4 words, layout does not | | 12,223 | 91.3% | 98.0% |
+
+Wrong fixes in correctly typed text:
+
+| | words | before | now |
+|---|---|---|---|
+| Hebrew | 18,447 | 128 | 0 |
+| Russian | 52,119 | 12 | 0 |
+| English | 44,983 | 1 | 1 |
+| lower case, with typos (all three) | 130,233 | 99 | 6 |
+| Hebrew and Russian with symbols, links, addresses | 1,149 | 2 | 0 |
+| English with symbols, links, addresses | 3,915 | 0 | 2 |
+
+(Part of the English text messages here were used to tune the first, two-language version; see the note above.)
+
+The "Russian - PC" and "Hebrew - PC" layouts give the same totals to within 0.1 points. The larger `dev` files, which the engine was tuned on, have 9 wrong fixes in 399,000 correctly typed words.
+
+What a third language costs someone who types only Hebrew and English: one- and two-word messages typed on the wrong layout are
+fixed a little less often (Hebrew 85.4% -> 82.5%, English 89.4% -> 87.6%), because there is one more way to read them. Longer
+sentences lose 0.1 points.
 
 ## Known limits (v1)
 
@@ -89,7 +137,13 @@ Tune on `dev.tsv` only. The corpora are not part of this repository; each has it
 - Dead-key layouts (accents typed with a prefix key) are not tracked precisely, so the character count of a fix can be off.
 - Chinese/Japanese/Korean input methods and non-alphabetic scripts are not supported.
 - One- and two-word messages are the weak spot: a short word that is real in both readings ("so"/דם, "to"/אם) is left alone
-  until later words give evidence, so about 1 in 8 of them is not fixed.
+  until later words give evidence, so about 1 in 8 of them is not fixed (1 in 6 for Hebrew when Russian is installed too).
+- Words spelled out letter by letter ("ב ה צ ל ח ה", "U P D A T E D") read as one-letter words in every language. With Russian
+  installed they are often left as they are, and now and then turned into the wrong language.
+- "Russian - Phonetic" does not work well: its letters sit where the similar Latin ones are, so names and shared words
+  ("Manitoba"/"Манитоба") are the same keys in both languages. On the `dev` text about 1 correctly typed Russian word in 900 was changed.
+- Code and formulas ("x.n = y.n") read as Russian letters more often than as Hebrew ones. Terminals and code editors are excluded
+  by default; in other apps, expect a wrong fix now and then (about 1 per 1,800 words of Python source, 1 per 2,700 without Russian).
 - An unknown name or slang as the very first word can be flipped by mistake (Backspace undoes it).
 - Shift+A, C, K and U on the macOS Hebrew layout are assumed to need two Backspaces. In an app where one is enough, fixing a word
   that starts with them would delete one character too many (see `--pointed-backspaces`).

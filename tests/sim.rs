@@ -60,6 +60,7 @@ impl Sim {
         let c = self.layouts[self.active].char_for(kc, shift);
         let act = self.eng.on_key(KeyEvent { keycode: kc, shift, ..Default::default() }, self.active, self.now, false, &mut || true);
         if kc == KC_DELETE { self.screen.pop(); } else if let Some(c) = c { self.screen.push(c); }
+        else if let Some(t) = self.layouts[self.active].multi(kc, shift) { self.screen.extend(t.chars()); }
         let is_undo = matches!(act, Action::Undo(_));
         match act {
             Action::None => {}
@@ -407,4 +408,114 @@ fn backspacing_into_the_previous_word_keeps_track() {
     for _ in 0..2 { s.press(KC_DELETE, false); }   // the space and the last letter
     s.type_intended("תה שלום ", 1);
     assert_eq!(s.text(), "אתה שלום ");
+}
+
+// ---- Hebrew, Russian and English together, on the real macOS key maps ----
+
+mod common;
+
+/// every pairing of the Hebrew and Russian layouts macOS ships (without the phonetic one)
+const TRIOS: [&str; 6] = ["us,il-mac,ru-mac", "us,il-mac,ru-pc", "us,il-mac,ru-iso", "us,il-pc,ru-mac", "us,il-pc,ru-pc", "us,il-pc,ru-iso"];
+const EN: usize = 0;
+const HE: usize = 1;
+const RU: usize = 2;
+
+/// (number of fixes, text on screen) after typing `parts` = (text, layout it is meant in) with layout `active` on at the start
+fn type_on(layouts: &str, active: usize, parts: &[(&str, usize)]) -> (usize, String) {
+    let l: Vec<Layout> = layouts.split(',').map(common::by_code).collect();
+    let packs = l.iter().map(|l| pack(&l.lang)).collect();
+    let mut s = Sim::new(l.clone(), packs, active);
+    for &(text, idx) in parts {
+        for c in text.chars() {
+            // the macOS Hebrew layout has ״ and ׳ where others have " and '
+            let same = match c { '"' => '\u{05F4}', '\'' => '\u{05F3}', c => c };
+            let (k, sh) = key_for(&l[idx], c).or_else(|| key_for(&l[idx], same)).unwrap_or_else(|| panic!("{c:?} is not on {}", l[idx].name));
+            s.press(k, sh);
+        }
+    }
+    (s.fixes, s.text().replace('\u{05F4}', "\"").replace('\u{05F3}', "'"))
+}
+fn left_alone(text: &str, idx: usize) {
+    for t in TRIOS { assert_eq!(type_on(t, idx, &[(text, idx)]), (0, text.to_string()), "{t}"); }
+}
+fn fixed_from(text: &str, meant: usize, active: usize) {
+    for t in TRIOS { assert_eq!(type_on(t, active, &[(text, meant)]).1, text, "{t}, layout {active} was on"); }
+}
+
+/// Shift+' and Shift+; are capitals in Russian, but in Hebrew they are still a quote and a colon
+#[test]
+fn hebrew_quotes_and_colons_survive_an_installed_russian_layout() {
+    for t in ["צה\"ל הודיע על כך הבוקר ", "עורך: מיכאל לוי ", "\"נשיא נכבד: אני כותב לך ", "ח\"כ חדש נבחר ", "זה עלה מיליארד ש\"ח השנה "] {
+        left_alone(t, HE);
+        fixed_from(t, HE, EN);
+        fixed_from(t, HE, RU);
+    }
+}
+
+/// Б Ю Х Ъ Ё and, on the macOS layout, comma and period are on keys that type < > { } ~ ^ & in English
+#[test]
+fn russian_capitals_and_punctuation_that_land_on_symbol_keys() {
+    for t in ["Большой дом ", "Хорошо, спасибо. ", "Юля пришла домой, а я нет. ", "Будет, конечно. ", "Это всё? Жаль, что так! "] {
+        left_alone(t, RU);
+        fixed_from(t, RU, EN);
+        fixed_from(t, RU, HE);
+    }
+    // one word is enough
+    for t in TRIOS { for active in [EN, HE] { assert_eq!(type_on(t, active, &[("Большой ", RU)]).0, 1, "{t}, {active}"); } }
+}
+
+/// the key left of 1 on an ISO keyboard types ё in Russian and nothing at all in Hebrew
+#[test]
+fn a_key_that_types_nothing_in_the_active_layout_is_remembered() {
+    assert_eq!(type_on("us,il-mac,ru-iso", HE, &[("ёлка стоит дома ", RU)]).1, "ёлка стоит дома ");
+}
+
+#[test]
+fn the_right_one_of_three_languages_is_chosen() {
+    for (text, meant) in [("how are you doing today? ", EN), ("P.S. By the way, did you see it? ", EN), ("מה שלום כולם היום? ", HE), ("אני חושב שזה בסדר, תודה. ", HE),
+                          ("как у тебя дела сегодня? ", RU), ("Я думаю, что всё будет хорошо. ", RU)] {
+        for active in [EN, HE, RU] { if active != meant { fixed_from(text, meant, active); } else { left_alone(text, meant); } }
+    }
+}
+
+#[test]
+fn switching_language_in_the_middle_with_three_layouts() {
+    let text = [("I will be there ", EN), ("שלום לכולם מהבית ", HE), ("спасибо большое за помощь ", RU)];
+    for t in TRIOS { for (a, b) in [(0, 1), (0, 2), (1, 0), (1, 2), (2, 0), (2, 1)] {
+        assert_eq!(type_on(t, a, &[text[a], text[b]]).1, format!("{}{}", text[a].0, text[b].0), "{t}");
+    } }
+}
+
+/// ё is on a key that types a lone vowel point in Hebrew: the letters before it were forgotten when that was scored
+#[test]
+fn russian_words_with_yo_are_left_alone() {
+    for t in ["Он был произведён в майоры ", "Распространён достаточно широко "] { left_alone(t, RU); }
+}
+
+/// & is a period on the macOS Russian layout, < and { are letters on all of them
+#[test]
+fn addresses_code_and_links_are_left_alone() {
+    for t in ["write to user@mail.org today ", "our R&D and Q&A teams ", "a B&B near the sea ", "in C++ and C# too ", "<div> and <b> are tags ", "use {name} or [a] here ",
+              "it is 50% off ", "see #tag and ~/bin ", "x<y and a>b ", "http://cambridgefoodfrivolity.blogspot.com/ "] {
+        left_alone(t, EN);
+        for he in ["us,il-mac", "us,il-pc"] { assert_eq!(type_on(he, EN, &[(t, EN)]), (0, t.to_string())); }
+    }
+}
+
+/// "4." typed on a layout that has a letter on the period key belongs to the words after it
+#[test]
+fn a_number_goes_with_the_words_it_reads_as_a_number_with() {
+    for t in TRIOS {
+        assert_eq!(type_on(t, RU, &[("Но это было ", RU), ("4. China and the economy ", EN)]).1, "Но это было 4. China and the economy ", "{t}");
+        assert_eq!(type_on(t, HE, &[("אבל זה היה ", HE), ("4. China and the economy ", EN)]).1, "אבל זה היה 4. China and the economy ", "{t}");
+    }
+}
+
+/// Hebrew has : and . where English has : and /, so "word:..." reads as "xxxx://"
+#[test]
+fn a_colon_and_dots_in_hebrew_are_not_a_link() {
+    for t in ["ריבלין:... ", "סמוטריץ:... ", "אמר סמוטריץ:.. ", "ההודעעה:... ", "הודעה:..מחר "] {
+        left_alone(t, HE);
+        for he in ["us,il-mac", "us,il-pc"] { assert_eq!(type_on(he, HE, &[(t, HE)]), (0, t.to_string()), "{he}"); }
+    }
 }

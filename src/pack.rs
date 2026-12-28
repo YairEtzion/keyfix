@@ -6,8 +6,13 @@ use std::hash::{BuildHasherDefault, Hasher};
 const P_OOV: f32 = 0.03;
 /// a listed word carrying a productive affix we know about (Hebrew ו/ש/ה/ב/ל/מ/כ, English 's)
 const P_AFFIX: f32 = 0.02;
-/// chars that mean "this token is not prose" on every layout (digits, handles, code) -> ignored by the detector
-const NOT_PROSE: &str = "@\\_#%&=+~|<>{}^*$\u{20AA}";
+/// chars that do not belong in prose (handles, links, code). A reading with one of them is never a reason to switch to its
+/// layout, but it can be one to leave it: on another layout the same key may be a letter or a comma
+const NOT_PROSE: &str = "@\\_#%&=+~|<>{}^*$\u{20AA}\u{2116}";
+const SYMBOL_COST: f32 = -4.0;
+/// a link, whatever its letters look like
+const LINK: f32 = -12.0;
+const LINKS: [&str; 2] = ["http://", "https://"];
 /// ln(frequency) by ln(rank), averaged over the languages we ship: packs store rank order only
 const ZIPF: [(f32, f32); 6] = [(0.0, -3.3), (3.1, -5.4), (6.7, -8.9), (9.1, -11.6), (10.3, -13.3), (11.6, -15.6)];
 
@@ -23,6 +28,7 @@ fn ln_freq(rank: usize) -> f32 {
 fn mark_cost(c: char, pos: Pos) -> f32 {
     let c = match c { '\u{2019}' | '\u{05F3}' | '\u{02BC}' => '\'', '\u{05F4}' | '\u{201C}' | '\u{201D}' | '\u{201E}' => '"', c => c };
     match (pos, c) {
+        (_, c) if NOT_PROSE.contains(c) => SYMBOL_COST,
         (Pos::Before, '"' | '(') => -3.0,
         (Pos::Before, '-' | '\'') => -5.0,
         (Pos::Before, _) => -8.0,
@@ -35,11 +41,13 @@ fn mark_cost(c: char, pos: Pos) -> f32 {
         (Pos::After, _) => -6.0,
     }
 }
+/// punctuation that ordinary sentences are full of
+pub fn is_mark(c: char) -> bool { ".,:;!?\"'()\u{05F4}".contains(c) }
 #[derive(Clone, Copy)]
 enum Pos { Before, Inside, After }
 
 #[derive(Clone, Copy, Debug)]
-pub struct TokenScore { pub ll: f32, pub is_word: bool }
+pub struct TokenScore { pub ll: f32, pub is_word: bool, pub symbols: bool }
 
 #[derive(Default)]
 pub struct Fnv(u64);
@@ -135,9 +143,15 @@ impl Pack {
 
     /// Score how plausible `reading` (already lower-cased) is as something written in this language.
     /// None  => not prose / no letters here: the detector must ignore this token.
-    /// Some(x) => ln P(token) (higher = more plausible) and whether every word in it is a dictionary word.
+    /// Some(x) => ln P(token) (higher = more plausible), whether every word in it is a dictionary word, and whether it has
+    /// characters that do not belong in prose.
     pub fn score_token(&self, reading: &[char]) -> Option<TokenScore> {
-        if reading.iter().any(|c| c.is_ascii_digit() || NOT_PROSE.contains(*c)) { return None; }
+        // the scheme is spelled out because "xxxx://" is also what a Hebrew "word:.." reads as in English
+        if LINKS.iter().any(|l| reading.windows(l.chars().count()).any(|w| w.iter().copied().eq(l.chars()))) {
+            return Some(TokenScore { ll: LINK, is_word: true, symbols: false });
+        }
+        if reading.iter().any(|c| c.is_ascii_digit()) { return None; }
+        let symbols = reading.iter().any(|c| NOT_PROSE.contains(*c));
         // "sooooo", "......" say no more than "so", "."
         let mut r: Vec<char> = Vec::with_capacity(reading.len());
         for (i, &c) in reading.iter().enumerate() {
@@ -158,11 +172,11 @@ impl Pack {
             let (w, known) = self.word_ll(part);
             *ll += w; all_words &= known; part.clear();
         };
-        let mut after_mark = false;
+        let (mut after_mark, mut foreign) = (false, false);
         for &c in &r[first..=last] {
             let c1 = if is_apos(c) { '\'' } else { c };
             if let Some(&s) = self.sym.get(&c1) { part.push(s); after_mark = false; continue; }
-            if is_letter(c) { ll += -9.0; part.clear(); after_mark = false; continue; }        // a letter of some other alphabet
+            if is_letter(c) { flush(&mut part, &mut ll); ll += -9.0; foreign = true; after_mark = false; continue; } // of some other alphabet
             // an acronym mark (צה"ל) or geresh (צ'ק) belongs to the word; other marks split it
             ll += if after_mark { -1.0 } else { mark_cost(c, Pos::Inside) }; // ".." is one mark
             after_mark = true;
@@ -170,6 +184,6 @@ impl Pack {
             flush(&mut part, &mut ll);
         }
         flush(&mut part, &mut ll);
-        Some(TokenScore { ll, is_word: all_words })
+        Some(TokenScore { ll, is_word: all_words && !foreign, symbols })
     }
 }

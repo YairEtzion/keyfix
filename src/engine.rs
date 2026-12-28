@@ -6,9 +6,13 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use crate::layout::{Layout, KC_DELETE, KC_SPACE};
-use crate::pack::{Pack, TokenScore};
+use crate::pack::{is_mark, Pack, TokenScore};
 
 type Key = (u16, bool);
+/// evidence of a number that reads as one in a single layout only
+const NUMBER: f32 = 3.0;
+/// what a word with symbols in it (an address, code) can add at most, unless it is a dictionary word in the other layout
+const CAP_SYMBOLS: f32 = 4.0;
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct KeyEvent {
@@ -119,7 +123,7 @@ impl Engine {
         let skip = words.len().saturating_sub(self.cfg.window);
         words[skip..].iter().map(|k| {
             self.explain(k).iter().map(|(name, r, sc)| match sc {
-                Some(sc) => format!("{name}:{r:?} {:.1}{}", sc.ll, if sc.is_word { " word" } else { "" }),
+                Some(sc) => format!("{name}:{r:?} {:.1}{}{}", sc.ll, if sc.is_word { " word" } else { "" }, if sc.symbols { " symbols" } else { "" }),
                 None => format!("{name}:{r:?} -"),
             }).collect::<Vec<_>>().join("  |  ")
         }).collect()
@@ -145,22 +149,38 @@ impl Engine {
         }).sum()
     }
 
-    /// Shift+letter: a capital in the layouts that have capitals
+    /// Shift+letter in at least one of the layouts that have capitals
     fn is_capital(&self, (k, s): Key) -> bool {
         s && self.layouts.iter().any(|l| self.packs.get(&l.lang).map_or(false, |p| p.cased) && l.char_for(k, true).map_or(false, |c| c.is_uppercase()))
     }
 
     /// ln P(the user meant these keys as text in `layout`)
     fn score(&self, layout: usize, keys: &[Key]) -> Option<TokenScore> {
-        let pack = self.packs.get(&self.layouts[layout].lang)?;
-        let caps = keys.iter().filter(|&&k| self.is_capital(k)).count();
-        let reading: Vec<char> = if pack.cased { self.read_lower(layout, keys) } else {
-            // judge the letters by their unshifted keys; Shift itself is charged below
-            keys.iter().map(|&(k, s)| self.layouts[layout].char_for(k, s && !self.is_capital((k, s))).unwrap_or('\u{FFFD}')).collect()
-        };
+        let (l, pack) = (&self.layouts[layout], self.packs.get(&self.layouts[layout].lang)?);
+        let mut caps = 0;
+        let reading: Vec<char> = keys.iter().map(|&(k, s)| {
+            let c = l.char_for(k, s);
+            if pack.cased { caps += (s && c.map_or(false, |c| c.is_uppercase())) as usize; return c; }
+            // no capitals here: Shift is for marks (Shift+; is a colon, whatever capital another layout has there), and on
+            // a letter it means nothing: judge that by its unshifted key and charge for the Shift below
+            if !self.is_capital((k, s)) || c != l.char_for(k, false) && c.map_or(false, is_mark) { return c; }
+            caps += 1;
+            l.char_for(k, false)
+        }).flat_map(|c| c.unwrap_or('\u{FFFD}').to_lowercase()).collect();
         let mut t = pack.score_token(&reading)?;
         if caps > 0 { t.ll -= if pack.cased { 1.5 } else { self.cfg.shift_cost + caps as f32 }; }
         Some(t)
+    }
+
+    /// digits with ordinary punctuation, or punctuation alone
+    fn is_number(&self, layout: usize, keys: &[Key]) -> bool {
+        keys.iter().all(|&(k, s)| self.layouts[layout].char_for(k, s).map_or(false, |c| c.is_ascii_digit() || is_mark(c) || "-/".contains(c)))
+    }
+
+    /// lone letters with something between them ("R&D", "B&B"): on another layout they too can all be words
+    fn is_initials(&self, layout: usize, keys: &[Key]) -> bool {
+        let letter: Vec<bool> = keys.iter().map(|&(k, s)| self.layouts[layout].char_for(k, s).map_or(false, char::is_alphabetic)).collect();
+        letter.iter().filter(|l| **l).count() > 1 && !letter.windows(2).any(|w| w[0] && w[1])
     }
 
     fn read(&self, layout: usize, keys: &[Key]) -> String {
@@ -215,8 +235,8 @@ impl Engine {
         }
         match self.layouts[active].char_for(key.0, key.1) {
             Some(c) if !c.is_control() && c != ' ' => self.cur.push(key),
-            // some layouts type nothing for Shift+letter; the user still meant something by it
-            None if self.is_capital(key) => self.cur.push(key),
+            // some layouts type nothing for Shift+letter or for the key left of 1; the user still meant something by it
+            None if self.layouts.iter().any(|l| self.has_pack(&l.lang) && l.char_for(key.0, key.1).is_some()) => self.cur.push(key),
             _ => self.restart(true), // return, tab, arrows, escape, function keys ...
         }
         Action::None
@@ -256,29 +276,37 @@ impl Engine {
         if !self.has_pack(lang_a) { return None; }
         let n = self.run.len();
         let mut seen: HashSet<&str> = HashSet::from([lang_a]);
+        let targets: Vec<usize> = (0..self.layouts.len()).filter(|&t| self.has_pack(&self.layouts[t].lang) && seen.insert(&self.layouts[t].lang)).collect();
+        // the more languages there are, the easier one of them fits by chance
+        let chance = (targets.len().max(1) as f32).ln();
         let mut cands: Vec<(usize, usize, f32)> = vec![];
-        for t in 0..self.layouts.len() {
-            let lang = self.layouts[t].lang.as_str();
-            if t == active || !self.has_pack(lang) || !seen.insert(lang) { continue; }
+        for &t in &targets {
             let (mut sum, mut best) = (0.0f32, (0usize, 0.0f32));
             for j in 1..=n {
                 let keys = &self.run[n - j];
                 let mut m = match (self.score(active, keys), self.score(t, keys)) {
+                    (Some(_), Some(b)) if b.symbols => 0.0,
+                    // an address or code, unless it is a word in the other layout: some evidence, never enough alone
+                    (Some(a), Some(b)) if a.symbols && (!b.is_word || self.is_initials(t, keys)) => (b.ll - a.ll).min(CAP_SYMBOLS),
                     (Some(a), Some(b)) if b.is_word => b.ll - a.ll,
                     (Some(a), Some(b)) => (b.ll - a.ll).min(self.cfg.cap_unknown),
+                    // "4." does not say which language it is in, but "4ю" says that it is not this one
+                    _ if j > 1 => NUMBER * (self.is_number(t, keys) as i8 - self.is_number(active, keys) as i8) as f32,
                     _ => 0.0,
                 };
                 // "ha ha ha" is one piece of evidence, not three
                 if m > 0.0 && self.run[n - j + 1..].contains(keys) { m = 0.0; }
                 if j == 1 && m <= 0.0 { break; } // the newest word must itself support the switch
                 sum += m;
-                let gain = sum - if j == n && self.from_start { self.cfg.cost_start } else { self.cfg.cost_mid };
+                let gain = sum - chance - if j == n && self.from_start { self.cfg.cost_start } else { self.cfg.cost_mid };
                 if gain > best.1 { best = (j, gain); }
             }
             if best.0 > 0 { cands.push((t, best.0, best.1)); }
         }
         cands.sort_by(|a, b| b.2.partial_cmp(&a.2).unwrap());
-        if cands.len() > 1 && cands[0].2 - cands[1].2 < 2.0 { return None; }
-        cands.first().map(|c| (c.0, c.1))
+        // a fix into the wrong language is worse than none: the words must fit it clearly better than every other one
+        let ll = |t: usize, keys: &[Key]| self.score(t, keys).map(|s| s.ll);
+        cands.into_iter().find(|&(t, j, _)| targets.iter().all(|&u| u == t
+            || self.run[n - j..].iter().filter_map(|k| Some(ll(t, k)? - ll(u, k)?)).sum::<f32>() >= 2.0)).map(|c| (c.0, c.1))
     }
 }

@@ -101,6 +101,7 @@ const DEFAULT_EXCLUDES: &[&str] = &[
 const EMBEDDED_PACKS: &[(&str, &[u8])] = &[
     ("en", include_bytes!("../packs/en.kfpack")),
     ("he", include_bytes!("../packs/he.kfpack")),
+    ("ru", include_bytes!("../packs/ru.kfpack")),
 ];
 
 unsafe fn cfstr(s: *const c_void) -> Option<String> {
