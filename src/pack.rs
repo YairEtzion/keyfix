@@ -35,6 +35,8 @@ fn mark_cost(c: char, pos: Pos) -> f32 {
         (Pos::After, _) => -6.0,
     }
 }
+/// punctuation that ordinary sentences are full of
+pub fn is_mark(c: char) -> bool { ".,:;!?\"'()\u{05F4}".contains(c) }
 #[derive(Clone, Copy)]
 enum Pos { Before, Inside, After }
 

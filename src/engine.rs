@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use crate::layout::{Layout, KC_DELETE, KC_SPACE};
-use crate::pack::{Pack, TokenScore};
+use crate::pack::{is_mark, Pack, TokenScore};
 
 type Key = (u16, bool);
 
@@ -145,19 +145,24 @@ impl Engine {
         }).sum()
     }
 
-    /// Shift+letter: a capital in the layouts that have capitals
+    /// Shift+letter in at least one of the layouts that have capitals
     fn is_capital(&self, (k, s): Key) -> bool {
         s && self.layouts.iter().any(|l| self.packs.get(&l.lang).map_or(false, |p| p.cased) && l.char_for(k, true).map_or(false, |c| c.is_uppercase()))
     }
 
     /// ln P(the user meant these keys as text in `layout`)
     fn score(&self, layout: usize, keys: &[Key]) -> Option<TokenScore> {
-        let pack = self.packs.get(&self.layouts[layout].lang)?;
-        let caps = keys.iter().filter(|&&k| self.is_capital(k)).count();
-        let reading: Vec<char> = if pack.cased { self.read_lower(layout, keys) } else {
-            // judge the letters by their unshifted keys; Shift itself is charged below
-            keys.iter().map(|&(k, s)| self.layouts[layout].char_for(k, s && !self.is_capital((k, s))).unwrap_or('\u{FFFD}')).collect()
-        };
+        let (l, pack) = (&self.layouts[layout], self.packs.get(&self.layouts[layout].lang)?);
+        let mut caps = 0;
+        let reading: Vec<char> = keys.iter().map(|&(k, s)| {
+            let c = l.char_for(k, s);
+            if pack.cased { caps += (s && c.map_or(false, |c| c.is_uppercase())) as usize; return c; }
+            // no capitals here: Shift is for marks (Shift+; is a colon, whatever capital another layout has there), and on
+            // a letter it means nothing: judge that by its unshifted key and charge for the Shift below
+            if !self.is_capital((k, s)) || c != l.char_for(k, false) && c.map_or(false, is_mark) { return c; }
+            caps += 1;
+            l.char_for(k, false)
+        }).flat_map(|c| c.unwrap_or('\u{FFFD}').to_lowercase()).collect();
         let mut t = pack.score_token(&reading)?;
         if caps > 0 { t.ll -= if pack.cased { 1.5 } else { self.cfg.shift_cost + caps as f32 }; }
         Some(t)
