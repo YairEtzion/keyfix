@@ -158,6 +158,7 @@ sentences lose 0.1 points.
   until later words give evidence, so about 1 in 8 of them is not fixed (1 in 6 for Hebrew when Russian is installed too).
 - Words spelled out letter by letter ("ב ה צ ל ח ה", "U P D A T E D") read as one-letter words in every language. With Russian
   installed they are often left as they are, and now and then turned into the wrong language.
+- A web address without `www.` or `https://` typed on the wrong layout (`ynet.co.il` with Hebrew on) stays as it is.
 - "Russian - Phonetic" does not work well: its letters sit where the similar Latin ones are, so names and shared words
   ("Manitoba"/"Манитоба") are the same keys in both languages. On the `dev` text about 1 correctly typed Russian word in 900 was
   changed, and that leaves out about a quarter of the sentences, which have characters this layout cannot type.
