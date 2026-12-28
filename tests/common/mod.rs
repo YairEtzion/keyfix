@@ -18,3 +18,12 @@ pub fn real(name: &str) -> Layout {
     l.set(KC_SPACE, Some(' '), Some(' '));
     l
 }
+
+/// short names used on the command line of the examples: us, il-mac, il-pc, ru-mac, ru-pc, ru-iso, ru-phonetic
+#[allow(dead_code)]
+pub fn by_code(code: &str) -> Layout {
+    real(match code {
+        "us" => "US", "il-mac" => "Hebrew", "il-pc" => "Hebrew-PC", "ru-mac" => "Russian", "ru-pc" => "RussianWin",
+        "ru-iso" => "RussianWin-iso", "ru-phonetic" => "Russian-Phonetic", _ => panic!("unknown layout {code}"),
+    })
+}

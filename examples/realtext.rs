@@ -57,10 +57,7 @@ fn main() {
     let opt = |k: &str, d: u64| a.iter().find_map(|x| x.strip_prefix(k)).map_or(d, |v| v.parse().unwrap());
     // codes as used in the case files -> layout
     let (codes, lay): (Vec<&str>, Vec<Layout>) = if variant.contains(',') {
-        variant.split(',').map(|v| (v.split('-').next().unwrap(), common::real(match v {
-            "us" => "US", "il-mac" => "Hebrew", "il-pc" => "Hebrew-PC", "ru-mac" => "Russian", "ru-pc" => "RussianWin",
-            "ru-iso" => "RussianWin-iso", "ru-phonetic" => "Russian-Phonetic", _ => panic!("unknown layout {v}"),
-        }))).unzip()
+        variant.split(',').map(|v| (v.split('-').next().unwrap(), common::by_code(v))).unzip()
     } else { (vec!["us", "il"], vec![layout::us(), hebrew(variant)]) };
     let packs: Vec<Arc<Pack>> = lay.iter().map(|l| Arc::new(Pack::parse(&std::fs::read(format!("packs/{}.kfpack", l.lang)).unwrap()).unwrap())).collect();
     // physical keys the user presses to get the text he means

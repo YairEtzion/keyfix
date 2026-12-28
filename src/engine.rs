@@ -261,10 +261,11 @@ impl Engine {
         if !self.has_pack(lang_a) { return None; }
         let n = self.run.len();
         let mut seen: HashSet<&str> = HashSet::from([lang_a]);
+        let targets: Vec<usize> = (0..self.layouts.len()).filter(|&t| self.has_pack(&self.layouts[t].lang) && seen.insert(&self.layouts[t].lang)).collect();
+        // the more languages there are, the easier one of them fits by chance
+        let chance = (targets.len().max(1) as f32).ln();
         let mut cands: Vec<(usize, usize, f32)> = vec![];
-        for t in 0..self.layouts.len() {
-            let lang = self.layouts[t].lang.as_str();
-            if t == active || !self.has_pack(lang) || !seen.insert(lang) { continue; }
+        for &t in &targets {
             let (mut sum, mut best) = (0.0f32, (0usize, 0.0f32));
             for j in 1..=n {
                 let keys = &self.run[n - j];
@@ -279,13 +280,15 @@ impl Engine {
                 if m > 0.0 && self.run[n - j + 1..].contains(keys) { m = 0.0; }
                 if j == 1 && m <= 0.0 { break; } // the newest word must itself support the switch
                 sum += m;
-                let gain = sum - if j == n && self.from_start { self.cfg.cost_start } else { self.cfg.cost_mid };
+                let gain = sum - chance - if j == n && self.from_start { self.cfg.cost_start } else { self.cfg.cost_mid };
                 if gain > best.1 { best = (j, gain); }
             }
             if best.0 > 0 { cands.push((t, best.0, best.1)); }
         }
         cands.sort_by(|a, b| b.2.partial_cmp(&a.2).unwrap());
-        if cands.len() > 1 && cands[0].2 - cands[1].2 < 2.0 { return None; }
-        cands.first().map(|c| (c.0, c.1))
+        // a fix into the wrong language is worse than none: the words must fit it clearly better than every other one
+        let ll = |t: usize, keys: &[Key]| self.score(t, keys).map(|s| s.ll);
+        cands.into_iter().find(|&(t, j, _)| targets.iter().all(|&u| u == t
+            || self.run[n - j..].iter().filter_map(|k| Some(ll(t, k)? - ll(u, k)?)).sum::<f32>() >= 2.0)).map(|c| (c.0, c.1))
     }
 }
