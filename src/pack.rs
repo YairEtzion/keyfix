@@ -165,11 +165,11 @@ impl Pack {
             let (w, known) = self.word_ll(part);
             *ll += w; all_words &= known; part.clear();
         };
-        let mut after_mark = false;
+        let (mut after_mark, mut foreign) = (false, false);
         for &c in &r[first..=last] {
             let c1 = if is_apos(c) { '\'' } else { c };
             if let Some(&s) = self.sym.get(&c1) { part.push(s); after_mark = false; continue; }
-            if is_letter(c) { ll += -9.0; part.clear(); after_mark = false; continue; }        // a letter of some other alphabet
+            if is_letter(c) { flush(&mut part, &mut ll); ll += -9.0; foreign = true; after_mark = false; continue; } // of some other alphabet
             // an acronym mark (צה"ל) or geresh (צ'ק) belongs to the word; other marks split it
             ll += if after_mark { -1.0 } else { mark_cost(c, Pos::Inside) }; // ".." is one mark
             after_mark = true;
@@ -177,6 +177,6 @@ impl Pack {
             flush(&mut part, &mut ll);
         }
         flush(&mut part, &mut ll);
-        Some(TokenScore { ll, is_word: all_words, symbols })
+        Some(TokenScore { ll, is_word: all_words && !foreign, symbols })
     }
 }
