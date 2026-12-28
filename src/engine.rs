@@ -119,7 +119,7 @@ impl Engine {
         let skip = words.len().saturating_sub(self.cfg.window);
         words[skip..].iter().map(|k| {
             self.explain(k).iter().map(|(name, r, sc)| match sc {
-                Some(sc) => format!("{name}:{r:?} {:.1}{}", sc.ll, if sc.is_word { " word" } else { "" }),
+                Some(sc) => format!("{name}:{r:?} {:.1}{}{}", sc.ll, if sc.is_word { " word" } else { "" }, if sc.symbols { " symbols" } else { "" }),
                 None => format!("{name}:{r:?} -"),
             }).collect::<Vec<_>>().join("  |  ")
         }).collect()
@@ -220,8 +220,8 @@ impl Engine {
         }
         match self.layouts[active].char_for(key.0, key.1) {
             Some(c) if !c.is_control() && c != ' ' => self.cur.push(key),
-            // some layouts type nothing for Shift+letter; the user still meant something by it
-            None if self.is_capital(key) => self.cur.push(key),
+            // some layouts type nothing for Shift+letter or for the key left of 1; the user still meant something by it
+            None if self.layouts.iter().any(|l| self.has_pack(&l.lang) && l.char_for(key.0, key.1).is_some()) => self.cur.push(key),
             _ => self.restart(true), // return, tab, arrows, escape, function keys ...
         }
         Action::None
@@ -269,7 +269,9 @@ impl Engine {
             for j in 1..=n {
                 let keys = &self.run[n - j];
                 let mut m = match (self.score(active, keys), self.score(t, keys)) {
+                    (Some(_), Some(b)) if b.symbols => 0.0,
                     (Some(a), Some(b)) if b.is_word => b.ll - a.ll,
+                    (Some(a), Some(_)) if a.symbols => 0.0, // an address or code, unless it is a word in the other layout
                     (Some(a), Some(b)) => (b.ll - a.ll).min(self.cfg.cap_unknown),
                     _ => 0.0,
                 };

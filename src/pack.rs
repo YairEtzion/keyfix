@@ -6,8 +6,10 @@ use std::hash::{BuildHasherDefault, Hasher};
 const P_OOV: f32 = 0.03;
 /// a listed word carrying a productive affix we know about (Hebrew ו/ש/ה/ב/ל/מ/כ, English 's)
 const P_AFFIX: f32 = 0.02;
-/// chars that mean "this token is not prose" on every layout (digits, handles, code) -> ignored by the detector
-const NOT_PROSE: &str = "@\\_#%&=+~|<>{}^*$\u{20AA}";
+/// chars that do not belong in prose (handles, links, code). A reading with one of them is never typed for the user,
+/// and it is weak evidence against what he typed: on another layout the same key can be a letter or a comma
+const NOT_PROSE: &str = "@\\_#%&=+~|<>{}^*$\u{20AA}\u{2116}";
+const SYMBOL_COST: f32 = -4.0;
 /// ln(frequency) by ln(rank), averaged over the languages we ship: packs store rank order only
 const ZIPF: [(f32, f32); 6] = [(0.0, -3.3), (3.1, -5.4), (6.7, -8.9), (9.1, -11.6), (10.3, -13.3), (11.6, -15.6)];
 
@@ -23,6 +25,7 @@ fn ln_freq(rank: usize) -> f32 {
 fn mark_cost(c: char, pos: Pos) -> f32 {
     let c = match c { '\u{2019}' | '\u{05F3}' | '\u{02BC}' => '\'', '\u{05F4}' | '\u{201C}' | '\u{201D}' | '\u{201E}' => '"', c => c };
     match (pos, c) {
+        (_, c) if NOT_PROSE.contains(c) => SYMBOL_COST,
         (Pos::Before, '"' | '(') => -3.0,
         (Pos::Before, '-' | '\'') => -5.0,
         (Pos::Before, _) => -8.0,
@@ -41,7 +44,7 @@ pub fn is_mark(c: char) -> bool { ".,:;!?\"'()\u{05F4}".contains(c) }
 enum Pos { Before, Inside, After }
 
 #[derive(Clone, Copy, Debug)]
-pub struct TokenScore { pub ll: f32, pub is_word: bool }
+pub struct TokenScore { pub ll: f32, pub is_word: bool, pub symbols: bool }
 
 #[derive(Default)]
 pub struct Fnv(u64);
@@ -137,9 +140,11 @@ impl Pack {
 
     /// Score how plausible `reading` (already lower-cased) is as something written in this language.
     /// None  => not prose / no letters here: the detector must ignore this token.
-    /// Some(x) => ln P(token) (higher = more plausible) and whether every word in it is a dictionary word.
+    /// Some(x) => ln P(token) (higher = more plausible), whether every word in it is a dictionary word, and whether it has
+    /// characters that do not belong in prose.
     pub fn score_token(&self, reading: &[char]) -> Option<TokenScore> {
-        if reading.iter().any(|c| c.is_ascii_digit() || NOT_PROSE.contains(*c)) { return None; }
+        if reading.iter().any(|c| c.is_ascii_digit()) { return None; }
+        let symbols = reading.iter().any(|c| NOT_PROSE.contains(*c));
         // "sooooo", "......" say no more than "so", "."
         let mut r: Vec<char> = Vec::with_capacity(reading.len());
         for (i, &c) in reading.iter().enumerate() {
@@ -172,6 +177,6 @@ impl Pack {
             flush(&mut part, &mut ll);
         }
         flush(&mut part, &mut ll);
-        Some(TokenScore { ll, is_word: all_words })
+        Some(TokenScore { ll, is_word: all_words, symbols })
     }
 }
