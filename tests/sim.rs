@@ -510,3 +510,12 @@ fn a_number_goes_with_the_words_it_reads_as_a_number_with() {
         assert_eq!(type_on(t, HE, &[("אבל זה היה ", HE), ("4. China and the economy ", EN)]).1, "אבל זה היה 4. China and the economy ", "{t}");
     }
 }
+
+/// Hebrew has : and . where English has : and /, so "word:..." reads as "xxxx://"
+#[test]
+fn a_colon_and_dots_in_hebrew_are_not_a_link() {
+    for t in ["ריבלין:... ", "סמוטריץ:... ", "אמר סמוטריץ:.. ", "ההודעעה:... ", "הודעה:..מחר "] {
+        left_alone(t, HE);
+        for he in ["us,il-mac", "us,il-pc"] { assert_eq!(type_on(he, HE, &[(t, HE)]), (0, t.to_string()), "{he}"); }
+    }
+}
