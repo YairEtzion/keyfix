@@ -161,7 +161,7 @@ sentences lose 0.1 points.
 - "Russian - Phonetic" does not work well: its letters sit where the similar Latin ones are, so names and shared words
   ("Manitoba"/"Манитоба") are the same keys in both languages. On the `dev` text about 1 correctly typed Russian word in 900 was
   changed, and that leaves out about a quarter of the sentences, which have characters this layout cannot type.
-- Code and formulas ("x.n = y.n") read as Russian letters more often than as Hebrew ones. Terminals and code editors are excluded
+- Code and formulas read as Russian letters more often than as Hebrew ones. Terminals and code editors are excluded
   by default; in other apps, expect a wrong fix now and then.
 - A correct number, symbol or abbreviation right before wrong-layout words is retyped with them: "$100 ghbdtn" becomes
   "%100 привет", "1,000 akuo kfuko" becomes "1ת000 שלום לכולם".
