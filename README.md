@@ -46,8 +46,12 @@ Try it in **TextEdit or Notes**. Terminals and code editors are excluded by defa
    another layout, it deletes them, types the other reading, and switches the layout. Changing words in the middle of a
    line needs more evidence than changing them from where you started typing. With three languages the target must also beat
    the third one clearly; if it does not, nothing happens until later words decide.
-4. Passwords (secure input), shortcuts, mouse clicks and layout switches you make yourself reset it. Numbers, addresses
-   and code are no reason to switch by themselves, but they are retyped together with the wrong words around them.
+   If two installed layouts share a language ("Russian" and "Russian - PC"), it uses the one you used last, and before you
+   used either, the one the words fit better.
+4. Passwords (secure input), shortcuts, mouse clicks and layout switches you make yourself reset it. Numbers, code, links,
+   addresses, file names and initials ("J.R.R.") are no reason to switch by themselves. Between wrong words they are retyped with
+   them; a link, e-mail address or path right before the wrong words stays as it is.
+5. Hebrew has no capitals, so a fix turns a letter typed with Shift into the plain letter (`Akuo` -> `שלום`).
 
 Language packs live in `packs/` (English, Hebrew and Russian are compiled in; others are loaded from
 `~/Library/Application Support/keyfix/packs/` or `./packs/`). Build more with:
@@ -61,8 +65,9 @@ A layout whose language has no pack is simply never auto-fixed.
 
 ## Tests
 
-`cargo test --release` runs a typing simulator (fake screen, real engine, real packs), including lines from real text that
-v0.1 got wrong. `cargo check --features check_macos` type-checks the macOS shim on non-Mac machines.
+`cargo test --release` runs a typing simulator (fake screen, real engine, real packs), including sentences
+like the ones in real text that earlier versions got wrong. `cargo check --features check_macos` type-checks the macOS shim on
+non-Mac machines.
 
 The numbers that count come from real text the engine was never tuned on:
 
@@ -80,18 +85,24 @@ Tune on the `dev` files only. The corpora are not part of this repository; each 
 
 ### Hebrew + English
 
-Held-out result on 2026-12-28, text exactly as people wrote it (5,577 sentences, 63,388 words), PC-style layout:
+Held-out result on 2026-12-28 with the test set that the script builds now, text exactly as people wrote it, 5,600 sentences
+(63,430 words), the same on the PC-style and the macOS Hebrew layout:
 
-| | v0.1 | now |
-|---|---|---|
-| wrong-layout sentences that end up fully right | 96.0% | 99.9% |
-| wrong fixes in correctly typed text | 159 (1 per ~400 words) | 0 |
+| | now |
+|---|---|
+| wrong-layout sentences that end up fully right | 99.9% |
+| wrong fixes in correctly typed text | 0 |
+| the same text in lower case and with typos (44,763 words): sentences fully right / wrong fixes | 99.4% / 8 |
+| only one or two words, typed on the wrong layout: Hebrew / English | 85.4% / 89.4% |
+
+v0.1 was measured once, on an earlier build of this set (5,577 sentences, 63,388 words, PC-style layout): 96.0% fully right and
+159 wrong fixes, 1 per ~400 words.
 
 On the macOS "Hebrew" layout, Shift+letter types nothing (keyfix handles that), except A, C, K and U, which type a letter plus a
 vowel point. Removing one takes two Backspaces in Word, Chromium and TextEdit, and keyfix assumes that everywhere (99.9% on this
 layout too). If an app removes the whole letter at once, run with `--pointed-backspaces 1`.
 
-(The text messages were split at random for that run, so a rebuilt `test.tsv` contains some that were used for tuning.)
+(The text messages were split differently when the first version was tuned, so this `test.tsv` contains some that were used for that.)
 
 ### Hebrew + Russian + English, all three installed
 
@@ -110,6 +121,7 @@ English only, with the Russian pack added. Sentences that end up fully right, as
 | lower case, with typos | | 25,938 | 98.9% | 99.6% |
 | only one or two words | | 13,664 | 83.3% | 86.9% |
 | language changes after 4 words, layout does not | | 12,223 | 91.3% | 98.0% |
+| with symbols, links, addresses (`_sym`) | | 896 | 91.4% | 93.5% |
 
 Wrong fixes in correctly typed text:
 
@@ -117,14 +129,20 @@ Wrong fixes in correctly typed text:
 |---|---|---|---|
 | Hebrew | 18,447 | 128 | 0 |
 | Russian | 52,119 | 12 | 0 |
-| English | 44,983 | 1 | 1 |
+| English | 44,983 | 1 | 0 |
 | lower case, with typos (all three) | 130,233 | 99 | 6 |
 | Hebrew and Russian with symbols, links, addresses | 1,149 | 2 | 0 |
 | English with symbols, links, addresses | 3,915 | 0 | 2 |
 
 (Part of the English text messages here were used to tune the first, two-language version; see the note above.)
 
-The "Russian - PC" and "Hebrew - PC" layouts give the same totals to within 0.1 points. The larger `dev` files, which the engine was tuned on, have 9 wrong fixes in 399,000 correctly typed words.
+The symbol lines are the weakest full-sentence case: 92% of the English ones end up right, and all of the Hebrew (13) and Russian
+(71) ones. Lines with a character that the layout cannot type are skipped, not counted as failures: 23 of the 94 Russian symbol
+lines, and a few sentences in the other rows.
+
+The test was run again after each round of fixes; tuning used only the `dev` files. The "Russian - PC" and "Hebrew - PC" layouts give
+the same totals to within 0.2 points. On the larger `dev` files, which the engine was tuned on, there are 9 wrong fixes in 399,000
+correctly typed words as people wrote them, and 8 in 182,000 words in lower case with typos.
 
 What a third language costs someone who types only Hebrew and English: one- and two-word messages typed on the wrong layout are
 fixed a little less often (Hebrew 85.4% -> 82.5%, English 89.4% -> 87.6%), because there is one more way to read them. Longer
@@ -141,9 +159,12 @@ sentences lose 0.1 points.
 - Words spelled out letter by letter ("ב ה צ ל ח ה", "U P D A T E D") read as one-letter words in every language. With Russian
   installed they are often left as they are, and now and then turned into the wrong language.
 - "Russian - Phonetic" does not work well: its letters sit where the similar Latin ones are, so names and shared words
-  ("Manitoba"/"Манитоба") are the same keys in both languages. On the `dev` text about 1 correctly typed Russian word in 900 was changed.
+  ("Manitoba"/"Манитоба") are the same keys in both languages. On the `dev` text about 1 correctly typed Russian word in 900 was
+  changed, and that leaves out about a quarter of the sentences, which have characters this layout cannot type.
 - Code and formulas ("x.n = y.n") read as Russian letters more often than as Hebrew ones. Terminals and code editors are excluded
-  by default; in other apps, expect a wrong fix now and then (about 1 per 1,800 words of Python source, 1 per 2,700 without Russian).
+  by default; in other apps, expect a wrong fix now and then.
+- A correct number, symbol or abbreviation right before wrong-layout words is retyped with them: "$100 ghbdtn" becomes
+  "%100 привет", "R&D akuo" becomes "ר₪ג שלום".
 - An unknown name or slang as the very first word can be flipped by mistake (Backspace undoes it).
 - Shift+A, C, K and U on the macOS Hebrew layout are assumed to need two Backspaces. In an app where one is enough, fixing a word
   that starts with them would delete one character too many (see `--pointed-backspaces`).

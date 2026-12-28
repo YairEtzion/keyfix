@@ -309,7 +309,7 @@ impl Engine {
         if !self.has_pack(lang_a) { return None; }
         let n = self.run.len();
         let lang = |t: usize| self.layouts[t].lang.as_str();
-        // of several layouts for one language the user means the one he used last; if he has used none, the words decide
+        // of several layouts for one language the one used last is meant; if none was used, the words decide
         let used = |t: usize| self.recent.iter().find(|&&r| lang(r) == lang(t)).map_or(true, |&r| r == t);
         let targets: Vec<usize> = (0..self.layouts.len()).filter(|&t| lang(t) != lang_a && self.has_pack(lang(t)) && used(t)).collect();
         // the more languages there are, the easier one of them fits by chance
