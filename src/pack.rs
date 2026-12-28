@@ -12,7 +12,11 @@ const NOT_PROSE: &str = "@\\_#%&=+~|<>{}^*$\u{20AA}\u{2116}";
 const SYMBOL_COST: f32 = -4.0;
 /// a link, whatever its letters look like
 const LINK: f32 = -12.0;
-const LINKS: [&str; 2] = ["http://", "https://"];
+/// what the names of sites and files end with. Left out: endings that Russian words have when read on the U.S. layout (kz, cz, cn,
+/// rb, kt: "июля" is "b.kz")
+const ENDINGS: &str = " com org net edu gov mil int info biz io ai app dev co me tv xyz online site shop il uk us ru ua de fr es it eu ca au \
+    jp in br nl pl ch se no at be gr tr by su txt md pdf doc docx xls xlsx csv json xml yaml yml toml html htm css js ts jsx tsx py rs go \
+    java swift sh zip png jpg jpeg gif svg mp3 mp4 exe dmg log cfg ini sql php cpp ";
 /// ln(frequency) by ln(rank), averaged over the languages we ship: packs store rank order only
 const ZIPF: [(f32, f32); 6] = [(0.0, -3.3), (3.1, -5.4), (6.7, -8.9), (9.1, -11.6), (10.3, -13.3), (11.6, -15.6)];
 
@@ -43,11 +47,42 @@ fn mark_cost(c: char, pos: Pos) -> f32 {
 }
 /// punctuation that ordinary sentences are full of
 pub fn is_mark(c: char) -> bool { ".,:;!?\"'()\u{05F4}".contains(c) }
+
+/// "www.ynet.co.il", "readme.md": names with periods between them, the last one a known ending
+fn is_site(s: &str) -> bool {
+    let name = |x: &str| !x.is_empty() && x.chars().all(|c| c.is_alphanumeric() || c == '-' || c == '_');
+    s.contains('.') && s.split('.').all(name) && s.rsplit('.').next().is_some_and(|e| ENDINGS.contains(&format!(" {e} ")))
+}
+/// a web address, e-mail address or file name
+fn is_link(s: &str) -> bool {
+    if s.starts_with("http://") || s.starts_with("https://") { return true; }
+    if let Some((user, host)) = s.split_once('@') { return user.chars().any(char::is_alphanumeric) && is_site(host); }
+    s.strip_prefix("www.").is_some_and(|x| x.starts_with(char::is_alphanumeric)) || is_site(s.split('/').next().unwrap()) || is_site(s.rsplit('/').next().unwrap())
+}
+/// "/usr/bin", "~/Library", "./run" (not "/word": / is the Q key in Hebrew)
+fn is_path(s: &str) -> bool {
+    let name = |x: &str| x.starts_with(char::is_alphanumeric);
+    ["~/", "./", "../"].iter().any(|p| s.strip_prefix(p).is_some_and(name)) || s.strip_prefix('/').is_some_and(|x| name(x) && x.contains('/'))
+}
+/// "U.S.A.", "J.R.R", "т.д."
+fn is_dotted(s: &str) -> bool {
+    let s = s.strip_suffix('.').unwrap_or(s);
+    s.contains('.') && s.split('.').all(|x| { let mut c = x.chars(); c.next().is_some_and(char::is_alphabetic) && c.next().is_none() })
+}
+
 #[derive(Clone, Copy)]
 enum Pos { Before, Inside, After }
 
 #[derive(Clone, Copy, Debug)]
-pub struct TokenScore { pub ll: f32, pub is_word: bool, pub symbols: bool }
+pub struct TokenScore {
+    pub ll: f32,
+    /// every word in it is a dictionary word
+    pub is_word: bool,
+    /// it has characters that do not belong in prose
+    pub symbols: bool,
+    /// a link, path or initials: looks like no language, and is no reason to leave the layout it was typed in
+    pub stays: bool,
+}
 
 #[derive(Default)]
 pub struct Fnv(u64);
@@ -143,23 +178,17 @@ impl Pack {
 
     /// Score how plausible `reading` (already lower-cased) is as something written in this language.
     /// None  => not prose / no letters here: the detector must ignore this token.
-    /// Some(x) => ln P(token) (higher = more plausible), whether every word in it is a dictionary word, and whether it has
-    /// characters that do not belong in prose.
+    /// Some(x) => ln P(token) (higher = more plausible) and what kind of token it is.
     pub fn score_token(&self, reading: &[char]) -> Option<TokenScore> {
-        // the scheme is spelled out because "xxxx://" is also what a Hebrew "word:.." reads as in English
-        if LINKS.iter().any(|l| reading.windows(l.chars().count()).any(|w| w.iter().copied().eq(l.chars()))) {
-            return Some(TokenScore { ll: LINK, is_word: true, symbols: false });
-        }
+        let text: String = reading.iter().collect();
+        let text = text.trim_start_matches(['(', '[', '"', '\'']).trim_end_matches(|c| is_mark(c) || c == ']');
+        if is_link(text) { return Some(TokenScore { ll: LINK, is_word: true, symbols: false, stays: true }); }
+        let stays = is_path(text) || is_dotted(text);
         if reading.iter().any(|c| c.is_ascii_digit()) { return None; }
         let symbols = reading.iter().any(|c| NOT_PROSE.contains(*c));
         // "sooooo", "......" say no more than "so", "."
         let mut r: Vec<char> = Vec::with_capacity(reading.len());
-        for (i, &c) in reading.iter().enumerate() {
-            let same = |k: usize| reading.get(k) == Some(&c);
-            let start = (0..=i).rev().take_while(|&k| same(k)).last().unwrap();
-            let len = (start..reading.len()).take_while(|&k| same(k)).count();
-            if len < 3 || i == start { r.push(c); }
-        }
+        for same in reading.chunk_by(|a, b| a == b) { r.extend(&same[..if same.len() < 3 { same.len() } else { 1 }]); }
         let is_apos = |c: char| matches!(c, '\'' | '\u{2019}' | '\u{05F3}' | '\u{02BC}');
         let is_letter = |c: char| c.is_alphabetic() || self.sym.contains_key(&c) && !is_apos(c);
         let first = r.iter().position(|&c| is_letter(c))?;
@@ -184,6 +213,6 @@ impl Pack {
             flush(&mut part, &mut ll);
         }
         flush(&mut part, &mut ll);
-        Some(TokenScore { ll, is_word: all_words && !foreign, symbols })
+        Some(TokenScore { ll, is_word: all_words && !foreign, symbols, stays })
     }
 }

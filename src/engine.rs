@@ -72,6 +72,7 @@ struct LastFix {
     at_ms: u64,
     orig_layout: usize,
     original_text: String,
+    /// Backspaces that remove the fixed text, without the space after it: the Backspace that asks for the undo removed that
     fixed_chars: usize,
     ignore_keys: Vec<String>,
 }
@@ -84,9 +85,11 @@ pub struct Engine {
     cur: Vec<Key>,
     /// `run` starts where the user started typing (nothing was dropped or fixed before it)
     from_start: bool,
-    /// the current word contains something we cannot delete reliably: leave it alone
+    /// the current word contains something we cannot delete reliably, or began before what we have seen: leave it alone
     poisoned: bool,
     last_active: Option<usize>,
+    /// layouts used in this session, the latest first
+    recent: Vec<usize>,
     last_fix: Option<LastFix>,
     last_key_ms: u64,
     ignore: HashSet<String>,
@@ -98,7 +101,7 @@ impl Engine {
             layouts,
             packs: packs.into_iter().map(|p| (p.lang.clone(), p)).collect(),
             cfg: Config::default(),
-            run: vec![], cur: vec![], from_start: true, poisoned: false, last_active: None, last_fix: None, last_key_ms: 0,
+            run: vec![], cur: vec![], from_start: true, poisoned: false, last_active: None, recent: vec![], last_fix: None, last_key_ms: 0,
             ignore: HashSet::new(),
         }
     }
@@ -154,19 +157,36 @@ impl Engine {
         s && self.layouts.iter().any(|l| self.packs.get(&l.lang).map_or(false, |p| p.cased) && l.char_for(k, true).map_or(false, |c| c.is_uppercase()))
     }
 
+    /// Shift+letter in a layout whose language has no capitals. It means nothing there, whether it types nothing, a Latin letter
+    /// or the quote „ (macOS Hebrew, Shift+D). Shift for any other mark or symbol (a colon, {) counts, even where another
+    /// installed layout has a capital on that key.
+    fn drops_shift(&self, layout: usize, (k, s): Key) -> bool {
+        let l = &self.layouts[layout];
+        let c = l.char_for(k, s);
+        self.packs.get(&l.lang).is_some_and(|p| !p.cased) && self.is_capital((k, s))
+            && (c == l.char_for(k, false) || c.map_or(true, |c| c.is_alphabetic() || c == '\u{201E}'))
+    }
+    /// the character a user who types in `layout`'s language means by this key
+    fn meant(&self, layout: usize, key: Key) -> Option<char> { self.layouts[layout].char_for(key.0, key.1 && !self.drops_shift(layout, key)) }
+
+    /// what a fix types for these keys, and how many Backspaces remove that again
+    fn retype(&self, active: usize, target: usize, keys: &[Key]) -> (String, usize) {
+        let (mut text, mut back) = (String::new(), 0);
+        for &k in keys {
+            if let Some(c) = self.meant(target, k) { text.push(c); back += 1; continue; }
+            // more than one character, or a key that types nothing there: then what it typed here stays
+            let l = if self.layouts[target].multi(k.0, k.1).is_some() { target } else { active };
+            text += &self.on_screen(l, &[k]);
+            back += self.backspaces(l, &[k]);
+        }
+        (text, back)
+    }
+
     /// ln P(the user meant these keys as text in `layout`)
     fn score(&self, layout: usize, keys: &[Key]) -> Option<TokenScore> {
-        let (l, pack) = (&self.layouts[layout], self.packs.get(&self.layouts[layout].lang)?);
-        let mut caps = 0;
-        let reading: Vec<char> = keys.iter().map(|&(k, s)| {
-            let c = l.char_for(k, s);
-            if pack.cased { caps += (s && c.map_or(false, |c| c.is_uppercase())) as usize; return c; }
-            // no capitals here: Shift is for marks (Shift+; is a colon, whatever capital another layout has there), and on
-            // a letter it means nothing: judge that by its unshifted key and charge for the Shift below
-            if !self.is_capital((k, s)) || c != l.char_for(k, false) && c.map_or(false, is_mark) { return c; }
-            caps += 1;
-            l.char_for(k, false)
-        }).flat_map(|c| c.unwrap_or('\u{FFFD}').to_lowercase()).collect();
+        let pack = self.packs.get(&self.layouts[layout].lang)?;
+        let caps = keys.iter().filter(|&&k| if pack.cased { k.1 && self.meant(layout, k).is_some_and(char::is_uppercase) } else { self.drops_shift(layout, k) }).count();
+        let reading: Vec<char> = keys.iter().flat_map(|&k| self.meant(layout, k).unwrap_or('\u{FFFD}').to_lowercase()).collect();
         let mut t = pack.score_token(&reading)?;
         if caps > 0 { t.ll -= if pack.cased { 1.5 } else { self.cfg.shift_cost + caps as f32 }; }
         Some(t)
@@ -206,6 +226,7 @@ impl Engine {
             self.reset();
         }
         self.last_key_ms = now_ms;
+        if self.recent.first() != Some(&active) { self.recent.retain(|&l| l != active); self.recent.insert(0, active); }
 
         if let Some(lf) = self.last_fix.take() {
             if ev.keycode == KC_DELETE && !(ev.cmd || ev.ctrl || ev.alt) && now_ms.saturating_sub(lf.at_ms) <= self.cfg.undo_ms {
@@ -224,7 +245,8 @@ impl Engine {
             if self.cur.last().map_or(false, |&k| self.backspaces(active, &[k]) > 1) { self.poisoned = true; }
             if self.cur.pop().is_none() {
                 // the space after the previous word is gone: that word is being typed again
-                match self.run.pop() { Some(w) => self.cur = w, None => self.restart(false) }
+                // (or, if we have not seen one, some word that is on screen: what follows is only the rest of it)
+                match self.run.pop() { Some(w) => self.cur = w, None => { self.restart(false); self.poisoned = true; } }
             }
             return Action::None;
         }
@@ -248,23 +270,34 @@ impl Engine {
         let tok = std::mem::take(&mut self.cur);
         self.run.push(tok);
         if self.run.len() > self.cfg.window { self.run.remove(0); self.from_start = false; }
-        let Some((t, j)) = self.decide(active) else { return Action::None };
+        let Some((t, j)) = self.decide(active).or_else(|| self.lost_capital(active).then_some((active, 1))) else { return Action::None };
 
         let n = self.run.len();
         let toks = &self.run[n - j..];
         let ignore_keys: Vec<String> = toks.iter().map(|k| self.read_lower(active, k).into_iter().collect()).collect();
         if ignore_keys.iter().any(|s| self.ignore.contains(s)) { return Action::None; }
         let original_text = toks.iter().map(|k| self.on_screen(active, k)).collect::<Vec<_>>().join(" ") + " ";
-        let fixed = toks.iter().map(|k| self.on_screen(t, k)).collect::<Vec<_>>().join(" ") + " ";
-        let count = |layout: usize| toks.iter().map(|k| self.backspaces(layout, k) + 1).sum::<usize>(); // +1: the space
-        let (toks_back, fixed_back) = (count(active), count(t));
+        let (fixed, fixed_back): (Vec<String>, Vec<usize>) = toks.iter().map(|k| self.retype(active, t, k)).unzip();
+        let text = fixed.join(" ") + " ";
+        let fixed_chars = fixed_back.iter().sum::<usize>() + j - 1; // the spaces between them
+        let backspaces = toks.iter().map(|k| self.backspaces(active, k) + 1).sum::<usize>(); // +1: the space
         if !allow_fix() { self.restart(false); return Action::None; }
 
         self.restart(false);
         self.last_active = Some(t);
-        let backspaces = toks_back;
-        self.last_fix = Some(LastFix { at_ms: now_ms, orig_layout: active, original_text, fixed_chars: fixed_back, ignore_keys });
-        Action::Fix(Fix { backspaces, text: fixed, target: t })
+        self.last_fix = Some(LastFix { at_ms: now_ms, orig_layout: active, original_text, fixed_chars, ignore_keys });
+        Action::Fix(Fix { backspaces, text, target: t })
+    }
+
+    /// the newest word is capitalised, which its language does not do: Shift made its first letter vanish or come out in Latin.
+    /// (Typed twice: the user saw that. More capitals: an acronym. A pointed letter: may well be meant.)
+    fn lost_capital(&self, active: usize) -> bool {
+        let Some([first, second, rest @ ..]) = self.run.last().map(|k| k.as_slice()) else { return false };
+        if first.0 == second.0 || !self.drops_shift(active, *first) || self.layouts[active].multi(first.0, first.1).is_some() { return false; }
+        if second.1 || rest.iter().any(|k| self.drops_shift(active, *k)) { return false; }
+        let keys = self.run.last().unwrap();
+        let Some(here) = self.score(active, keys).filter(|s| s.is_word) else { return false };
+        (0..self.layouts.len()).filter(|&u| self.layouts[u].lang != self.layouts[active].lang).filter_map(|u| self.score(u, keys)).all(|u| here.ll - u.ll >= 2.0)
     }
 
     /// returns (target layout, number of trailing words to rewrite)
@@ -275,10 +308,12 @@ impl Engine {
         let lang_a = self.layouts[active].lang.as_str();
         if !self.has_pack(lang_a) { return None; }
         let n = self.run.len();
-        let mut seen: HashSet<&str> = HashSet::from([lang_a]);
-        let targets: Vec<usize> = (0..self.layouts.len()).filter(|&t| self.has_pack(&self.layouts[t].lang) && seen.insert(&self.layouts[t].lang)).collect();
+        let lang = |t: usize| self.layouts[t].lang.as_str();
+        // of several layouts for one language the user means the one he used last; if he has used none, the words decide
+        let used = |t: usize| self.recent.iter().find(|&&r| lang(r) == lang(t)).map_or(true, |&r| r == t);
+        let targets: Vec<usize> = (0..self.layouts.len()).filter(|&t| lang(t) != lang_a && self.has_pack(lang(t)) && used(t)).collect();
         // the more languages there are, the easier one of them fits by chance
-        let chance = (targets.len().max(1) as f32).ln();
+        let chance = (targets.iter().map(|&t| lang(t)).collect::<HashSet<_>>().len().max(1) as f32).ln();
         let mut cands: Vec<(usize, usize, f32)> = vec![];
         for &t in &targets {
             let (mut sum, mut best) = (0.0f32, (0usize, 0.0f32));
@@ -294,6 +329,7 @@ impl Engine {
                     _ if j > 1 => NUMBER * (self.is_number(t, keys) as i8 - self.is_number(active, keys) as i8) as f32,
                     _ => 0.0,
                 };
+                if m > 0.0 && self.score(active, keys).is_some_and(|a| a.stays) { m = 0.0; }
                 // "ha ha ha" is one piece of evidence, not three
                 if m > 0.0 && self.run[n - j + 1..].contains(keys) { m = 0.0; }
                 if j == 1 && m <= 0.0 { break; } // the newest word must itself support the switch
@@ -306,7 +342,7 @@ impl Engine {
         cands.sort_by(|a, b| b.2.partial_cmp(&a.2).unwrap());
         // a fix into the wrong language is worse than none: the words must fit it clearly better than every other one
         let ll = |t: usize, keys: &[Key]| self.score(t, keys).map(|s| s.ll);
-        cands.into_iter().find(|&(t, j, _)| targets.iter().all(|&u| u == t
+        cands.into_iter().find(|&(t, j, _)| targets.iter().all(|&u| lang(u) == lang(t)
             || self.run[n - j..].iter().filter_map(|k| Some(ll(t, k)? - ll(u, k)?)).sum::<f32>() >= 2.0)).map(|c| (c.0, c.1))
     }
 }

@@ -59,14 +59,15 @@ impl Sim {
         self.now += 130;
         let c = self.layouts[self.active].char_for(kc, shift);
         let act = self.eng.on_key(KeyEvent { keycode: kc, shift, ..Default::default() }, self.active, self.now, false, &mut || true);
-        if kc == KC_DELETE { self.screen.pop(); } else if let Some(c) = c { self.screen.push(c); }
+        // the tap only listens: the app has already handled the user's own key when our keys arrive
+        if kc == KC_DELETE { self.screen.pop().expect("Backspace on an empty screen"); } else if let Some(c) = c { self.screen.push(c); }
         else if let Some(t) = self.layouts[self.active].multi(kc, shift) { self.screen.extend(t.chars()); }
         let is_undo = matches!(act, Action::Undo(_));
         match act {
             Action::None => {}
             Action::Fix(f) | Action::Undo(f) => {
                 if is_undo { self.undos += 1 } else { self.fixes += 1 }
-                for _ in 0..f.backspaces { self.screen.pop(); }
+                for _ in 0..f.backspaces { self.screen.pop().expect("a fix deleted more than there is"); }
                 self.screen.extend(f.text.chars());
                 self.active = f.target;
             }
@@ -420,19 +421,30 @@ const EN: usize = 0;
 const HE: usize = 1;
 const RU: usize = 2;
 
-/// (number of fixes, text on screen) after typing `parts` = (text, layout it is meant in) with layout `active` on at the start
-fn type_on(layouts: &str, active: usize, parts: &[(&str, usize)]) -> (usize, String) {
+fn real_sim(layouts: &str, active: usize) -> Sim {
     let l: Vec<Layout> = layouts.split(',').map(common::by_code).collect();
-    let packs = l.iter().map(|l| pack(&l.lang)).collect();
-    let mut s = Sim::new(l.clone(), packs, active);
-    for &(text, idx) in parts {
+    let mut langs: Vec<&str> = l.iter().map(|l| l.lang.as_str()).collect();
+    langs.sort(); langs.dedup();
+    let packs = langs.into_iter().map(pack).collect();
+    Sim::new(l, packs, active)
+}
+impl Sim {
+    /// `type_intended` for the real layouts; '\u{8}' is Backspace
+    fn type_real(&mut self, text: &str, idx: usize) {
         for c in text.chars() {
+            if c == '\u{8}' { self.press(KC_DELETE, false); continue; }
+            let l = &self.layouts[idx];
             // the macOS Hebrew layout has ״ and ׳ where others have " and '
             let same = match c { '"' => '\u{05F4}', '\'' => '\u{05F3}', c => c };
-            let (k, sh) = key_for(&l[idx], c).or_else(|| key_for(&l[idx], same)).unwrap_or_else(|| panic!("{c:?} is not on {}", l[idx].name));
-            s.press(k, sh);
+            let (k, sh) = key_for(l, c).or_else(|| key_for(l, same)).unwrap_or_else(|| panic!("{c:?} is not on {}", l.name));
+            self.press(k, sh);
         }
     }
+}
+/// (number of fixes, text on screen) after typing `parts` = (text, layout it is meant in) with layout `active` on at the start
+fn type_on(layouts: &str, active: usize, parts: &[(&str, usize)]) -> (usize, String) {
+    let mut s = real_sim(layouts, active);
+    for &(text, idx) in parts { s.type_real(text, idx); }
     (s.fixes, s.text().replace('\u{05F4}', "\"").replace('\u{05F3}', "'"))
 }
 fn left_alone(text: &str, idx: usize) {
@@ -517,5 +529,159 @@ fn a_colon_and_dots_in_hebrew_are_not_a_link() {
     for t in ["ריבלין:... ", "סמוטריץ:... ", "אמר סמוטריץ:.. ", "ההודעעה:... ", "הודעה:..מחר "] {
         left_alone(t, HE);
         for he in ["us,il-mac", "us,il-pc"] { assert_eq!(type_on(he, HE, &[(t, HE)]), (0, t.to_string()), "{he}"); }
+    }
+}
+
+const DUOS: [&str; 2] = ["us,il-mac", "us,il-pc"];
+fn all_sets() -> impl Iterator<Item = &'static str> { DUOS.into_iter().chain(TRIOS) }
+
+/// the Backspace that asks for the undo has itself removed the space after the fixed text
+#[test]
+fn undo_restores_the_whole_line() {
+    for t in all_sets() {
+        let mut s = real_sim(t, EN);
+        s.type_real("hello how are ", EN);
+        s.type_real("מה שלום ", HE);
+        assert_eq!(s.text(), "hello how are מה שלום ", "{t}");
+        s.type_real("\u{8}", EN);
+        assert_eq!((s.undos, s.active, s.text().as_str()), (1, EN, "hello how are nv akuo "), "{t}");
+        // and from Hebrew to English, where the text that comes back has pointed letters or nothing at all for the capitals
+        let mut s = real_sim(t, HE);
+        s.type_real("שלום לכולם. ", HE);
+        s.type_real("And ", EN);
+        assert_eq!((s.fixes, s.text().as_str()), (1, "שלום לכולם. And "), "{t}");
+        s.type_real("\u{8}", EN);
+        let back = if t.contains("il-mac") { "שלום לכולם. ש\u{5C1}מג " } else { "שלום לכולם. Aמג " };
+        assert_eq!((s.undos, s.active, s.text().as_str()), (1, HE, back), "{t}");
+    }
+}
+
+/// Hebrew has no capitals: Shift on a letter is dropped, and what is typed is what was scored
+#[test]
+fn capitals_become_plain_hebrew_letters() {
+    for t in all_sets() {
+        for (typed, meant) in [("akuo Nv ", "שלום מה "), ("Akuo ", "שלום "), ("Nv akuo ", "מה שלום ")] {
+            let mut s = real_sim(t, EN);
+            s.type_real(typed, EN);
+            assert_eq!(s.text(), meant, "{t}");
+            let mut s = real_sim(t, EN);
+            s.type_real("so we ", EN);
+            s.type_real(typed, EN);
+            s.type_real("vakunl vhuo ", EN); // enough evidence in the middle of a line
+            assert_eq!(s.text(), format!("so we {meant}השלומך היום "), "{t}");
+            s.type_real("\u{8}", EN);
+            if s.undos > 0 { assert!(s.text().starts_with("so we ") && s.text().ends_with("vhuo "), "{t}: {}", s.text()); }
+        }
+    }
+}
+
+/// Shift+letter types nothing (macOS) or a Latin letter (PC) in Hebrew: a capitalised word that is Hebrew gets its letter back
+#[test]
+fn a_capital_typed_in_hebrew_gives_the_hebrew_letter() {
+    for t in all_sets() {
+        let mut s = real_sim(t, HE);
+        s.type_real("אבל ", HE);
+        s.type_real("Nv ", EN);
+        assert_eq!(s.text(), "אבל מה ", "{t}");
+        s.type_real("\u{8}", HE); // undone, and not done again
+        let back = if t.contains("il-mac") { "אבל ה " } else { "אבל Nה " };
+        assert_eq!((s.undos, s.text().as_str()), (1, back), "{t}");
+        // English words and acronyms are not that; nor is a letter typed again because Shift made it vanish
+        for text in ["TV ", "NBA ", "So "] { let mut s = real_sim(t, HE); s.type_real("אבל ", HE); s.type_real(text, EN); assert!(s.fixes == 0 || s.text().ends_with(text), "{t}: {}", s.text()); }
+        let mut s = real_sim(t, HE);
+        s.type_real("Nnfui ", EN);
+        assert_eq!(s.fixes, 0, "{t}: {}", s.text());
+    }
+}
+
+/// a character that the target layout does not have at all stays as it was typed
+#[test]
+fn a_key_the_target_does_not_have_keeps_its_character() {
+    let mut s = real_sim("us,il-mac", EN);
+    s.type_real("akuo ", EN);
+    let mut s2 = real_sim("us,il-mac", EN);
+    s2.press(10, false);
+    s2.type_real("akuo vakunl vhuo ", EN);
+    assert!(s2.fixes == 0 || s2.text() == "§שלום השלומך היום ", "{}", s2.text());
+    assert_eq!(s.text(), "שלום ");
+}
+
+#[test]
+fn links_and_domains_are_no_reason_to_switch() {
+    for text in ["www.ynet.co.il ", "www.tnt.co.il ", "go to www.ynet.co.il ", "ynet.co.il walla.co.il ", "see www.kan.org.il, www.mako.co.il. ", "(ynet.co.il) ",
+                 "http://ynet.co.il/news ", "dan@mail.com bob@mail.net ", "dani@gmail.com, yossi@gmail.com, ", "/usr/local/bin /etc/hosts ", "~/Library ./build/run.sh ",
+                 "src/main.rs tests/sim.rs ", "notes.txt readme.md config.toml "] {
+        for t in all_sets() { assert_eq!(type_on(t, EN, &[(text, EN)]), (0, text.to_string()), "{t}"); }
+    }
+    // the words after a link are still fixed, and the link stays
+    for t in all_sets() { assert_eq!(type_on(t, EN, &[("www.ynet.co.il ", EN), ("זה האתר שלנו ", HE)]).1, "www.ynet.co.il זה האתר שלנו ", "{t}"); }
+}
+
+/// no space after the period: ordinary chat, not a domain
+#[test]
+fn a_missing_space_after_a_period_does_not_stop_a_fix() {
+    for t in all_sets() { for text in ["הגענו הביתה.הכל בסדר ", "תודה.נדבר מחר "] { assert_eq!(type_on(t, EN, &[(text, HE)]).1, text, "{t}"); } }
+    for t in TRIOS { for from in [EN, HE] { for text in ["мы дома.всё хорошо ", "спасибо.до завтра "] { fixed_from(text, RU, from); let _ = (t, from); } } }
+}
+
+#[test]
+fn dotted_initials_are_no_reason_to_switch() {
+    for text in ["J.R.R. Tolkien ", "U.S.A. N.Y. ", "the U.S. N.Y. ", "J.K. Rowling ", "E.U. U.N. U.K. "] {
+        for t in all_sets() { assert_eq!(type_on(t, EN, &[(text, EN)]), (0, text.to_string()), "{t}"); }
+    }
+    for text in ["А.С. Пушкин ", "и т.д. и т.п. ", "Дж. Р. Р. Толкин "] { left_alone(text, RU); }
+    left_alone("נ.ב. שכחתי לומר ", HE);
+    // meant in another language they go along with the words around them
+    for text in ["А.С. Пушкин родился в Москве ", "это писал А.С. Пушкин "] { fixed_from(text, RU, HE); fixed_from(text, RU, EN); }
+    for from in [HE, RU] { fixed_from("the U.S.A. is a big country ", EN, from); }
+}
+
+/// with two layouts of one language the user means the one he uses, not the first in the list
+#[test]
+fn the_right_one_of_two_layouts_of_the_same_language() {
+    let text = "привет, как дела. всё хорошо. ";
+    for set in ["us,ru-mac,ru-pc", "us,ru-pc,ru-mac"] { for meant in [1, 2] {
+        // nothing known yet: the punctuation tells them apart
+        let mut s = real_sim(set, 0);
+        s.type_real(text, meant);
+        assert_eq!((s.text().as_str(), s.active), (text, meant), "{set}");
+        // the first words are the same in both: the one used before wins
+        let mut s = real_sim(set, meant);
+        s.type_real("да ", meant);
+        s.active = 0;
+        s.type_real("спасибо большое ", meant);
+        assert_eq!((s.text().as_str(), s.active), ("да спасибо большое ", meant), "{set}");
+    } }
+    // no difference and no history: the first
+    let mut s = real_sim("us,ru-mac,ru-pc", 0);
+    s.type_real("спасибо ", 2);
+    assert_eq!((s.text().as_str(), s.active), ("спасибо ", 1));
+}
+
+/// Backspace past what we have seen: the word before the cursor began with characters we do not know
+#[test]
+fn the_rest_of_an_unknown_word_is_left_alone() {
+    for t in all_sets() {
+        let mut s = real_sim(t, EN);
+        s.type_real("בהתאם ", HE);                    // "cv,to "
+        let undo = s.fixes > 0;
+        if undo { s.type_real("\u{8}", EN); }
+        assert_eq!(s.text(), "cv,to ", "{t}");
+        s.type_real("\u{8}hmtu ", EN);
+        assert_eq!(s.text(), "cv,tohmtu ", "{t}");
+        s.type_real("שלום לכולם ", HE);                // the next word counts again
+        assert_eq!(s.text(), "cv,tohmtu שלום לכולם ", "{t}");
+    }
+}
+
+#[test]
+fn a_held_key_does_not_stall_the_next_space() {
+    for t in all_sets() {
+        let mut s = real_sim(t, EN);
+        for _ in 0..20_000 { s.press(0, false); }
+        let start = std::time::Instant::now();
+        s.press(KC_SPACE, false);
+        assert!(start.elapsed().as_millis() < 100, "{t}: {:?}", start.elapsed());
+        assert_eq!(s.fixes, 0);
     }
 }
