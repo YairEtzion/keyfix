@@ -1,5 +1,3 @@
 target/
-Cargo.lock
 .DS_Store
 bench/
-backup-v0.1/

@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KeyFix: fixes text typed on the wrong keyboard layout (macOS)</title>
+<meta name="description" content="KeyFix is a macOS background app for people who type in English, Hebrew and Russian. It retypes words typed on the wrong keyboard layout and switches the layout for you.">
+<link rel="canonical" href="https://yairetzion.github.io/keyfix/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="KeyFix">
+<meta property="og:title" content="You typed akuo. You meant שלום.">
+<meta property="og:description" content="KeyFix retypes words typed on the wrong keyboard layout and switches the layout for you. For macOS, with English, Hebrew and Russian.">
+<meta property="og:url" content="https://yairetzion.github.io/keyfix/">
+<meta property="og:image" content="https://yairetzion.github.io/keyfix/assets/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="You typed akuo. You meant שלום. Four keycaps, A K U O, each with its English, Hebrew and Russian letter.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#eceef3" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#16161d" media="(prefers-color-scheme: dark)">
+<link rel="icon" type="image/png" sizes="64x64" href="assets/favicon-64.png">
+<link rel="apple-touch-icon" href="assets/icon-256.png">
+<link rel="stylesheet" href="assets/style.css">
+<script>document.documentElement.classList.add('js')</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="wrap top">
+  <a class="brand" href="./"><img src="assets/icon-256.png" width="48" height="48" alt="">KeyFix</a>
+  <nav aria-label="Page">
+    <a href="#how">How it works</a>
+    <a href="#results">Results</a>
+    <a href="#limits">Limits</a>
+    <a href="#install">Install</a>
+  </nav>
+</header>
+
+<main id="main">
+<div class="wrap">
+  <div class="hero">
+    <h1><span>You typed <span class="wrong" style="display:inline">akuo</span>.</span> <span>You meant <bdi lang="he" dir="rtl">שלום</bdi>.</span></h1>
+    <div class="intro">
+      <p>KeyFix is a free macOS app for people who type in English, Hebrew and Russian and forget to switch. When you press space, it retypes the words that came out in the wrong layout and switches the layout for you.</p>
+      <div class="actions">
+        <a class="cap indigo" href="#install"><span>Install from source</span></a>
+        <a href="https://github.com/YairEtzion/keyfix">Source on GitHub</a>
+      </div>
+    </div>
+  </div>
+
+  <div class="demo" data-layout="en" role="group" aria-label="Illustration of KeyFix fixing text">
+    <p class="sr">Example: with the English layout on, the keys for the Hebrew word <bdi lang="he" dir="rtl">שלום</bdi> type “akuo”. When you press space, KeyFix replaces it with <bdi lang="he" dir="rtl">שלום</bdi> and switches the layout to Hebrew.</p>
+    <div class="screen" aria-hidden="true">
+      <div class="source"><span lang="en">English</span><span lang="he" dir="rtl">עברית</span><span lang="ru">Русский</span></div>
+      <p class="typed" dir="ltr"><span class="wrong">akuo</span> → <bdi lang="he" dir="rtl">שלום</bdi></p>
+      <p class="note">You mean to write Hebrew, but the English layout is on.</p>
+    </div>
+    <div class="board">
+      <div aria-hidden="true">
+        <div class="row"><span class="cap" data-k="q"><b>q</b><b>/</b><b>й</b></span><span class="cap" data-k="w"><b>w</b><b>׳</b><b>ц</b></span><span class="cap" data-k="e"><b>e</b><b>ק</b><b>у</b></span><span class="cap" data-k="r"><b>r</b><b>ר</b><b>к</b></span><span class="cap" data-k="t"><b>t</b><b>א</b><b>е</b></span><span class="cap" data-k="y"><b>y</b><b>ט</b><b>н</b></span><span class="cap" data-k="u"><b>u</b><b>ו</b><b>г</b></span><span class="cap" data-k="i"><b>i</b><b>ן</b><b>ш</b></span><span class="cap" data-k="o"><b>o</b><b>ם</b><b>щ</b></span><span class="cap" data-k="p"><b>p</b><b>פ</b><b>з</b></span><span class="cap" data-k="["><b>[</b><b>]</b><b>х</b></span><span class="cap" data-k="]"><b>]</b><b>[</b><b>ъ</b></span></div>
+        <div class="row"><span class="cap" data-k="a"><b>a</b><b>ש</b><b>ф</b></span><span class="cap" data-k="s"><b>s</b><b>ד</b><b>ы</b></span><span class="cap" data-k="d"><b>d</b><b>ג</b><b>в</b></span><span class="cap" data-k="f"><b>f</b><b>כ</b><b>а</b></span><span class="cap" data-k="g"><b>g</b><b>ע</b><b>п</b></span><span class="cap" data-k="h"><b>h</b><b>י</b><b>р</b></span><span class="cap" data-k="j"><b>j</b><b>ח</b><b>о</b></span><span class="cap" data-k="k"><b>k</b><b>ל</b><b>л</b></span><span class="cap" data-k="l"><b>l</b><b>ך</b><b>д</b></span><span class="cap" data-k=";"><b>;</b><b>ף</b><b>ж</b></span><span class="cap" data-k="&#x27;"><b>&#x27;</b><b>,</b><b>э</b></span></div>
+        <div class="row"><span class="cap" data-k="z"><b>z</b><b>ז</b><b>я</b></span><span class="cap" data-k="x"><b>x</b><b>ס</b><b>ч</b></span><span class="cap" data-k="c"><b>c</b><b>ב</b><b>с</b></span><span class="cap" data-k="v"><b>v</b><b>ה</b><b>м</b></span><span class="cap" data-k="b"><b>b</b><b>נ</b><b>и</b></span><span class="cap" data-k="n"><b>n</b><b>מ</b><b>т</b></span><span class="cap" data-k="m"><b>m</b><b>צ</b><b>ь</b></span><span class="cap" data-k=","><b>,</b><b>ת</b><b>б</b></span><span class="cap" data-k="."><b>.</b><b>ץ</b><b>ю</b></span><span class="cap" data-k="/"><b>/</b><b>.</b><b>/</b></span></div>
+      </div>
+      <button class="cap indigo space needs-js" type="button"><span>space</span></button>
+    </div>
+    <div class="picks needs-js">
+      <button type="button" data-phrase="he" aria-pressed="true">Hebrew, English on</button>
+      <button type="button" data-phrase="en" aria-pressed="false">English, Hebrew on</button>
+      <button type="button" data-phrase="ru" aria-pressed="false">Russian, English on</button>
+      <button type="button" data-phrase="mix" aria-pressed="false">Forgot halfway</button>
+      <button type="button" class="stop">Stop</button>
+    </div>
+    <p class="fine">This is an illustration. KeyFix doesn’t run in your browser; the keyboard replays what its engine did with these keys, with all three layouts installed.</p>
+  </div>
+</div>
+
+<section id="how" class="wrap split">
+  <h2>It reads your keys in every layout you use</h2>
+  <div class="body">
+    <div class="keys" aria-hidden="true"><span class="cap"><b>a</b><b>ש</b><b>ф</b></span><span class="cap"><b>k</b><b>ל</b><b>л</b></span><span class="cap"><b>u</b><b>ו</b><b>г</b></span><span class="cap"><b>o</b><b>ם</b><b>щ</b></span></div>
+    <table class="reads">
+      <caption class="sr">The same four keys read in three layouts</caption>
+      <thead class="sr"><tr><th scope="col">Layout</th><th scope="col">Reads as</th><th scope="col">Result</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">English</th><td>akuo</td><td class="verdict">not a word</td></tr>
+        <tr><th scope="row">Russian</th><td lang="ru">флгщ</td><td class="verdict">not a word</td></tr>
+        <tr class="hit"><th scope="row">Hebrew</th><td lang="he" dir="rtl">שלום</td><td class="verdict">“hello”</td></tr>
+      </tbody>
+    </table>
+    <p>KeyFix remembers which keys you pressed, not only the letters that appeared. At every space it reads the last few words in each installed layout and scores them: is this a word, how common is it, do the letters go together the way they do in that language?</p>
+    <p>If another layout is clearly more likely, it deletes the wrong words, types the right ones and switches the layout. If it isn’t sure, it waits for the next word. <a href="https://github.com/YairEtzion/keyfix/blob/main/docs/how-it-works.md">More on how it decides</a></p>
+  </div>
+</section>
+
+<section class="wrap split">
+  <h2>You stay in charge</h2>
+  <div class="body pairs">
+    <div>
+      <div class="combo"><kbd class="cap">Ctrl</kbd><kbd class="cap">Option</kbd><kbd class="cap">Z</kbd></div>
+      <h3>Undo a fix</h3>
+      <p>Press it right after a fix, before you type anything else. Your original text and layout come back, and KeyFix then leaves those words alone unless they’re part of a longer phrase that is clearly in the other language.</p>
+    </div>
+    <div>
+      <div class="combo"><kbd class="cap">Ctrl</kbd><kbd class="cap">Option</kbd><kbd class="cap">K</kbd></div>
+      <h3>Pause and resume</h3>
+      <p>KeyFix ignores what you type until you press it again. Backspace, clicks and switching layouts yourself all work as they always did.</p>
+    </div>
+  </div>
+</section>
+
+<section class="wrap split">
+  <h2>What you type stays on your Mac</h2>
+  <div class="body">
+    <p>KeyFix has to see your keystrokes to do its job, so it matters what it does with them. It has no network code: the dictionaries are inside the app, and every decision is made on your Mac. It keeps the last few words in memory and doesn’t write your text to a file.</p>
+    <p>It records nothing in password fields that use macOS secure input. It makes no fixes in Terminal, iTerm2, Warp, Ghostty, Alacritty, kitty, VS Code, Xcode and JetBrains editors, where text that looks wrong is often code. <a href="https://github.com/YairEtzion/keyfix/blob/main/docs/how-it-works.md#permissions-and-privacy">Exactly what it sees and keeps</a></p>
+    <p>You can check all of this: it’s written in Rust with no dependencies, and <a href="https://github.com/YairEtzion/keyfix/tree/main/src">the source is on GitHub</a>.</p>
+  </div>
+</section>
+
+<section class="wrap split">
+  <h2>English, Hebrew and Russian</h2>
+  <div class="body">
+    <p>All three are built in. KeyFix uses the keyboard layouts you have turned on in macOS and needs at least two of them: English and Hebrew, English and Russian, Hebrew and Russian, or all three.</p>
+    <p>The repository also has language packs for French, German and Spanish. They aren’t built into the app and haven’t been measured.</p>
+  </div>
+</section>
+
+<section id="results" class="wrap split">
+  <h2>Measured on real sentences</h2>
+  <div class="body">
+    <table class="results">
+      <caption>Full sentences, exactly as people wrote them. Held-out test set, run on 29 December 2026.</caption>
+      <thead><tr><th scope="col">Layouts installed</th><th scope="col">Typed on the wrong layout, ends up fully right</th><th scope="col">Typed correctly, wrong fixes</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Hebrew and English</th><td><strong>99.9%</strong><small>of 5,600 sentences</small></td><td><strong>0</strong><small>in the same text, 63,430 words</small></td></tr>
+        <tr><th scope="row">Hebrew, Russian and English</th><td><strong>99.9%</strong><small>of 21,450 sentences</small></td><td><strong>0</strong><small>in 115,549 words</small></td></tr>
+      </tbody>
+    </table>
+    <p>Messier text is harder. With everything in lower case and typos added, correctly typed text got 8 wrong fixes with two layouts and 6 with three.</p>
+    <p>Very short messages are the weak spot. When the whole message is one or two words, KeyFix fixes 85.4% of the Hebrew ones and 89.4% of the English ones, with two layouts installed.</p>
+    <p>The decision at each space takes a median of 1.6&nbsp;µs. That is only the decision; deleting and retyping the words comes on top.</p>
+    <p>Some of the test set’s text messages were also used to tune the first version. <a href="https://github.com/YairEtzion/keyfix/blob/main/docs/benchmarks.md">All results and how to rerun them</a></p>
+  </div>
+</section>
+
+<section id="limits" class="wrap split">
+  <h2>What it doesn’t do</h2>
+  <div class="body">
+    <ul class="plain">
+      <li>It acts on space, not on Return. If you type one word and send it, it goes out as typed.</li>
+      <li>Some short words are real in both languages: the keys for “so” also spell <bdi lang="he" dir="rtl">דם</bdi>. KeyFix leaves them until the next words settle it.</li>
+      <li>A name or slang it doesn’t know can be changed by mistake when it’s the first word you type. Undo brings it back.</li>
+      <li>Code and formulas in apps it doesn’t skip can get a wrong fix now and then.</li>
+      <li>There is no window and no menu bar icon. You’ll notice it when it fixes something.</li>
+    </ul>
+    <p><a href="https://github.com/YairEtzion/keyfix/blob/main/docs/limitations.md">All known limits</a></p>
+  </div>
+</section>
+
+<section id="install" class="wrap split">
+  <h2>Install from source</h2>
+  <div class="body">
+    <p>There is no ready-made download yet, so you build it on your Mac. You need macOS, <a href="https://rustup.rs">Rust</a> and the Xcode Command Line Tools (<code>xcode-select --install</code>). At least two keyboard layouts must be turned on, in two of English, Hebrew and Russian; otherwise KeyFix quits when you open it.</p>
+    <ol class="steps">
+      <li>
+        <h3>Build and install</h3>
+        <div class="code"><pre tabindex="0" aria-label="Install commands"><code>git clone https://github.com/YairEtzion/keyfix.git
+cd keyfix
+./tools/install_mac.sh</code></pre><button class="copy needs-js" type="button">Copy commands</button></div>
+        <p>This puts KeyFix in your Applications folder and opens it. It’s signed with your Developer ID certificate if you have one. If not, it’s signed ad hoc, and macOS may ask for the permissions again after an update.</p>
+      </li>
+      <li>
+        <h3>Allow it to read and type keys</h3>
+        <p>In System Settings, under Privacy &amp; Security, turn on KeyFix in <strong>Input Monitoring</strong> and in <strong>Accessibility</strong> (called <strong>Device Control and Data Access</strong> on macOS&nbsp;27).</p>
+      </li>
+      <li>
+        <h3>Quit it and open it again</h3>
+        <p>Run <code>pkill -x keyfix</code>, then open KeyFix from Applications. To try it, switch to the English layout in Notes and type <code>akuo</code> (Hebrew) or <code>ghbdtn</code> (Russian), then a space.</p>
+      </li>
+      <li>
+        <h3>Start it at login</h3>
+        <p>KeyFix doesn’t do this by itself. Add it in System Settings, under General, Login Items.</p>
+      </li>
+    </ol>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>KeyFix for macOS. Free under the <a href="https://github.com/YairEtzion/keyfix/blob/main/LICENSE">MIT licence</a>; word data from <a href="https://github.com/YairEtzion/keyfix/blob/main/THIRD_PARTY.md">wordfreq and others</a>.</span>
+    <a href="https://github.com/YairEtzion/keyfix">GitHub</a>
+    <a href="https://github.com/YairEtzion/keyfix/blob/main/docs/how-it-works.md">How it works</a>
+    <a href="https://github.com/YairEtzion/keyfix/blob/main/docs/benchmarks.md">Benchmarks</a>
+    <a href="https://github.com/YairEtzion/keyfix/blob/main/docs/limitations.md">Limitations</a>
+    <a href="https://github.com/YairEtzion/keyfix/blob/main/docs/development.md">Development</a>
+  </div>
+</footer>
+<script src="assets/demo.js"></script>
+</body>
+</html>

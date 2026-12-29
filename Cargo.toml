@@ -3,6 +3,11 @@ name = "keyfix"
 version = "0.1.0"
 edition = "2021"
 description = "Auto-fixes text typed on the wrong keyboard layout, for any set of installed layouts"
+repository = "https://github.com/YairEtzion/keyfix"
+homepage = "https://yairetzion.github.io/keyfix/"
+readme = "README.md"
+license = "MIT AND CC-BY-SA-4.0" # code: MIT, packs/: CC BY-SA, see THIRD_PARTY.md
+publish = false
 
 [lib]
 name = "keyfix"
