@@ -1,6 +1,6 @@
 //! End-to-end simulation: a fake screen receives typed characters and applies the engine's fixes.
 use keyfix::engine::{Action, Engine, KeyEvent};
-use keyfix::layout::{self, Layout, KC_DELETE, KC_SPACE};
+use keyfix::layout::{self, Layout, KC_DELETE, KC_SPACE, KC_Z};
 use keyfix::pack::Pack;
 use std::sync::Arc;
 use std::collections::HashMap;
@@ -62,6 +62,15 @@ impl Sim {
         // the tap only listens: the app has already handled the user's own key when our keys arrive
         if kc == KC_DELETE { self.screen.pop().expect("Backspace on an empty screen"); } else if let Some(c) = c { self.screen.push(c); }
         else if let Some(t) = self.layouts[self.active].multi(kc, shift) { self.screen.extend(t.chars()); }
+        self.show(act);
+    }
+    /// Ctrl+Option+Z
+    fn undo(&mut self) {
+        self.now += 130;
+        let act = self.eng.on_key(KeyEvent { keycode: KC_Z, ctrl: true, alt: true, ..Default::default() }, self.active, self.now, false, &mut || true);
+        self.show(act);
+    }
+    fn show(&mut self, act: Action) {
         let is_undo = matches!(act, Action::Undo(_));
         match act {
             Action::None => {}
@@ -152,7 +161,7 @@ fn trailing_punctuation_is_handled_both_ways() {
 }
 
 #[test]
-fn backspace_right_after_a_fix_undoes_it_and_remembers() {
+fn undo_right_after_a_fix_restores_and_remembers() {
     let (l, p) = en_he();
     let mut s = Sim::new(l, p, 0);
     let il = s.layouts[1].clone();
@@ -166,7 +175,7 @@ fn backspace_right_after_a_fix_undoes_it_and_remembers() {
     assert_eq!(s.fixes, 1, "a fix should have fired");
     let fixed = s.text();
     assert!(fixed.chars().all(|c| c == ' ' || ('\u{5d0}'..='\u{5ea}').contains(&c)), "fixed text should be Hebrew: {fixed}");
-    s.press(KC_DELETE, false);              // user disagrees
+    s.undo();                               // user disagrees
     assert_eq!(s.undos, 1);
     assert_eq!(s.active, 0, "back on the English layout");
     let restored = s.text();
@@ -528,7 +537,6 @@ fn a_colon_and_dots_in_hebrew_are_not_a_link() {
 const DUOS: [&str; 2] = ["us,il-mac", "us,il-pc"];
 fn all_sets() -> impl Iterator<Item = &'static str> { DUOS.into_iter().chain(TRIOS) }
 
-/// the Backspace that asks for the undo has itself removed the space after the fixed text
 #[test]
 fn undo_restores_the_whole_line() {
     for t in all_sets() {
@@ -536,14 +544,14 @@ fn undo_restores_the_whole_line() {
         s.type_real("hello how are ", EN);
         s.type_real("מה שלום ", HE);
         assert_eq!(s.text(), "hello how are מה שלום ", "{t}");
-        s.type_real("\u{8}", EN);
+        s.undo();
         assert_eq!((s.undos, s.active, s.text().as_str()), (1, EN, "hello how are nv akuo "), "{t}");
         // and from Hebrew to English, where the text that comes back has pointed letters or nothing at all for the capitals
         let mut s = real_sim(t, HE);
         s.type_real("שלום לכולם. ", HE);
         s.type_real("And ", EN);
         assert_eq!((s.fixes, s.text().as_str()), (1, "שלום לכולם. And "), "{t}");
-        s.type_real("\u{8}", EN);
+        s.undo();
         let back = if t.contains("il-mac") { "שלום לכולם. ש\u{5C1}מג " } else { "שלום לכולם. Aמג " };
         assert_eq!((s.undos, s.active, s.text().as_str()), (1, HE, back), "{t}");
     }
@@ -562,7 +570,7 @@ fn capitals_become_plain_hebrew_letters() {
             s.type_real(typed, EN);
             s.type_real("vakunl vhuo ", EN); // enough evidence in the middle of a line
             assert_eq!(s.text(), format!("so we {meant}השלומך היום "), "{t}");
-            s.type_real("\u{8}", EN);
+            s.undo();
             if s.undos > 0 { assert!(s.text().starts_with("so we ") && s.text().ends_with("vhuo "), "{t}: {}", s.text()); }
         }
     }
@@ -581,7 +589,7 @@ fn a_capital_typed_in_hebrew_gives_the_hebrew_letter() {
         let mut s = after_fix();
         s.type_real("Nv ", EN);
         assert_eq!(s.text(), "שלום מה ", "{t}");
-        s.type_real("\u{8}", HE); // undone, and not done again
+        s.undo(); // undone, and not done again
         let back = if t.contains("il-mac") { "שלום ה " } else { "שלום Nה " };
         assert_eq!((s.undos, s.text().as_str()), (1, back), "{t}");
         s.type_real("Nv ", EN);
@@ -601,7 +609,7 @@ fn a_key_the_target_does_not_have_keeps_its_character() {
     s.press(10, false); // § in English, nothing in Hebrew
     s.type_real("akuo vakunl vhuo ", EN);
     assert_eq!((s.fixes, s.text().as_str()), (1, "§שלום השלומך היום "));
-    s.type_real("\u{8}", EN);
+    s.undo();
     assert!(s.undos == 0 || s.text().starts_with('§'), "{}", s.text());
 }
 
@@ -666,7 +674,7 @@ fn the_rest_of_an_unknown_word_is_left_alone() {
         let mut s = real_sim(t, EN);
         s.type_real("בהתאם ", HE);                    // "cv,to "
         let undo = s.fixes > 0;
-        if undo { s.type_real("\u{8}", EN); }
+        if undo { s.undo(); }
         assert_eq!(s.text(), "cv,to ", "{t}");
         s.type_real("\u{8}hmtu ", EN);
         assert_eq!(s.text(), "cv,tohmtu ", "{t}");
@@ -711,5 +719,46 @@ fn clearing_the_field_does_not_stop_the_next_fix() {
         while !s.screen.is_empty() { s.press(KC_DELETE, false); }
         s.type_real("hello friend ", EN);
         assert_eq!(s.text(), "hello friend ", "{t}");
+    }
+}
+
+/// correcting a typo right after a fix: the text and the layout stay as they were fixed
+#[test]
+fn backspace_after_a_fix_only_deletes() {
+    for t in all_sets() {
+        for n in 1..=4 {
+            let mut s = real_sim(t, EN);
+            s.type_real("שבה אני ", HE);
+            assert_eq!((s.text().as_str(), s.active), ("שבה אני ", HE), "{t}");
+            let fixes = s.fixes;
+            for _ in 0..n { s.press(KC_DELETE, false); }
+            s.type_real(&"שבה אני ".chars().skip(8 - n).collect::<String>(), HE);
+            s.type_real("כותב הוא פשוט ", HE);
+            assert_eq!((s.undos, s.fixes, s.active, s.text().as_str()), (0, fixes, HE, "שבה אני כותב הוא פשוט "), "{t}, {n} deleted");
+        }
+        // an undo is for the fix just made, not for one with typing after it
+        let mut s = real_sim(t, EN);
+        s.type_real("שלום לכולם ", HE);
+        s.type_real("מה ", HE);
+        s.undo();
+        assert_eq!((s.undos, s.text().as_str()), (0, "שלום לכולם מה "), "{t}");
+    }
+}
+
+/// words that were undone are left alone, but do not keep a whole sentence around them from being fixed
+#[test]
+fn an_undone_word_does_not_block_a_sentence() {
+    for t in all_sets() {
+        let mut s = real_sim(t, EN);
+        s.type_real("hello how are ", EN);
+        s.type_real("מה שלום ", HE);
+        s.undo();
+        assert_eq!((s.undos, s.active), (1, EN), "{t}");
+        s.press(36, false); // Return
+        s.screen.clear();
+        s.type_real("מה שלום ", HE);
+        assert_eq!(s.text(), "nv akuo ", "{t}: undone, so left alone");
+        s.type_real("כולם היום בבית ", HE);
+        assert_eq!((s.active, s.text().as_str()), (HE, "מה שלום כולם היום בבית "), "{t}");
     }
 }

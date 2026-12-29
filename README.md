@@ -32,7 +32,8 @@ Grant both in System Settings > Privacy & Security, then run again.
 Try it in **TextEdit or Notes**. Terminals and code editors are excluded by default (`--no-default-excludes` to allow).
 
 - **Ctrl+Option+K** pauses / resumes.
-- **Backspace right after a fix** undoes it, restores your original layout, and that word is never "fixed" again (this session).
+- **Ctrl+Option+Z right after a fix** (before you type anything else) undoes it and restores your original layout. Those words are then
+  left alone, unless they are part of a longer phrase that is clearly in the other language. Backspace only deletes.
 - `--verbose` also prints, at every space, each word's reading and score in every layout (the evidence behind a fix or a miss). If a word is ever left unfixed, paste me that block.
 - Every fix logs how long the engine and the whole replacement took (`engine N us, total N us`).
 
@@ -166,7 +167,7 @@ sentences lose 0.1 points.
   by default; in other apps, expect a wrong fix now and then.
 - A correct number, symbol or abbreviation right before wrong-layout words is retyped with them: "$100 ghbdtn" becomes
   "%100 привет", "1,000 akuo kfuko" becomes "1ת000 שלום לכולם".
-- An unknown name or slang as the very first word can be flipped by mistake (Backspace undoes it).
+- An unknown name or slang as the very first word can be flipped by mistake (Ctrl+Option+Z undoes it).
 - Shift+A, C, K and U on the macOS Hebrew layout are assumed to need two Backspaces. In an app where one is enough, fixing a word
   that starts with them would delete one character too many (see `--pointed-backspaces`).
 - Keys you press during the few milliseconds of a replacement can land in the middle of it.

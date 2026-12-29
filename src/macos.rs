@@ -308,7 +308,7 @@ fn usage() {
   keyfix run [--verbose] [--exclude BUNDLE_ID]... [--no-default-excludes] [--pointed-backspaces 1|2]
   keyfix layouts [--keys] show detected layouts and which have language packs (--keys: what each letter key types)
 
-Ctrl+Option+K pauses/resumes. Backspace right after a fix undoes it (and the word is never fixed again).
+Ctrl+Option+K pauses/resumes. Ctrl+Option+Z right after a fix undoes it (and those words are left alone from then on).
 Grant your terminal app 'Input Monitoring' and 'Accessibility' in System Settings > Privacy & Security.");
 }
 
@@ -395,7 +395,7 @@ fn run(args: &[String]) {
         let source = CFMachPortCreateRunLoopSource(ptr::null(), tap, 0);
         CFRunLoopAddSource(CFRunLoopGetCurrent(), source, kCFRunLoopCommonModes);
         CGEventTapEnable(tap, true);
-        eprintln!("keyfix: running. Layouts with auto-fix: {}. Ctrl+Option+K pauses.", usable.join(", "));
+        eprintln!("keyfix: running. Layouts with auto-fix: {}. Ctrl+Option+K pauses, Ctrl+Option+Z undoes the last fix.", usable.join(", "));
         CFRunLoopRun();
     }
 }

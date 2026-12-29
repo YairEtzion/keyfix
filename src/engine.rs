@@ -5,7 +5,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use crate::layout::{Layout, KC_DELETE, KC_SPACE};
+use crate::layout::{Layout, KC_DELETE, KC_SPACE, KC_Z};
 use crate::pack::{is_mark, Pack, TokenScore};
 
 type Key = (u16, bool);
@@ -37,7 +37,7 @@ pub struct Fix {
 pub enum Action {
     None,
     Fix(Fix),
-    /// user pressed Backspace right after a fix: restore what they typed
+    /// user asked to undo the fix just made (Ctrl+Option+Z): restore what they typed
     Undo(Fix),
 }
 
@@ -59,20 +59,17 @@ pub struct Config {
     /// 2 in Word, Chromium and TextEdit (checked 2026-12-28): the first removes only the point.
     /// None = not known: words containing one are left alone
     pub pointed_backspaces: Option<usize>,
-    /// Backspace within this many ms of a fix undoes it
-    pub undo_ms: u64,
     /// forget the current run after this much typing silence
     pub idle_ms: u64,
 }
 impl Default for Config {
-    fn default() -> Self { Config { window: 5, cost_start: 6.0, cost_mid: 11.0, shift_cost: 6.0, cap_unknown: 7.0, pointed_backspaces: Some(2), undo_ms: 3000, idle_ms: 15000 } }
+    fn default() -> Self { Config { window: 5, cost_start: 6.0, cost_mid: 11.0, shift_cost: 6.0, cap_unknown: 7.0, pointed_backspaces: Some(2), idle_ms: 15000 } }
 }
 
 struct LastFix {
-    at_ms: u64,
     orig_layout: usize,
     original_text: String,
-    /// Backspaces that remove the fixed text, without the space after it: the Backspace that asks for the undo removed that
+    /// Backspaces that remove the fixed text and the space after it
     fixed_chars: usize,
     ignore_keys: Vec<String>,
 }
@@ -231,7 +228,8 @@ impl Engine {
         if self.recent.first() != Some(&active) { self.recent.retain(|&l| l != active); self.recent.insert(0, active); }
 
         if let Some(lf) = self.last_fix.take() {
-            if ev.keycode == KC_DELETE && !(ev.cmd || ev.ctrl || ev.alt) && now_ms.saturating_sub(lf.at_ms) <= self.cfg.undo_ms {
+            // not Backspace: people press it to correct a typo, and that must not bring the wrong layout back
+            if ev.keycode == KC_Z && ev.ctrl && ev.alt && !ev.cmd {
                 for s in &lf.ignore_keys { self.ignore.insert(s.clone()); }
                 self.restart(false);
                 self.behind = lf.original_text.clone();
@@ -240,7 +238,7 @@ impl Engine {
             }
         }
         if ev.cmd || ev.ctrl || ev.alt { self.restart(true); return Action::None; }
-        if ev.keycode == KC_SPACE { return self.on_space(active, now_ms, allow_fix); }
+        if ev.keycode == KC_SPACE { return self.on_space(active, allow_fix); }
         if ev.keycode == KC_DELETE {
             // keys that typed nothing disappear together with the character before them
             while let Some(&(k, s)) = self.cur.last() { if self.backspaces(active, &[(k, s)]) > 0 { break; } self.cur.pop(); }
@@ -276,7 +274,7 @@ impl Engine {
         Action::None
     }
 
-    fn on_space(&mut self, active: usize, now_ms: u64, allow_fix: &mut dyn FnMut() -> bool) -> Action {
+    fn on_space(&mut self, active: usize, allow_fix: &mut dyn FnMut() -> bool) -> Action {
         if self.poisoned { self.restart(false); return Action::None; }
         if self.cur.is_empty() { self.restart(false); return Action::None; }
         let tok = std::mem::take(&mut self.cur);
@@ -287,18 +285,19 @@ impl Engine {
         let n = self.run.len();
         let toks = &self.run[n - j..];
         let ignore_keys: Vec<String> = toks.iter().map(|k| self.read_lower(active, k).into_iter().collect()).collect();
-        if ignore_keys.iter().any(|s| self.ignore.contains(s)) { return Action::None; }
+        // a word he undid may still be part of a longer phrase that is clearly in the other language
+        if ignore_keys.iter().all(|s| self.ignore.contains(s)) { return Action::None; }
         let original_text = toks.iter().map(|k| self.on_screen(active, k)).collect::<Vec<_>>().join(" ") + " ";
         let (fixed, fixed_back): (Vec<String>, Vec<usize>) = toks.iter().map(|k| self.retype(active, t, k)).unzip();
         let text = fixed.join(" ") + " ";
-        let fixed_chars = fixed_back.iter().sum::<usize>() + j - 1; // the spaces between them
+        let fixed_chars = fixed_back.iter().sum::<usize>() + j; // a space after each
         let backspaces = toks.iter().map(|k| self.backspaces(active, k) + 1).sum::<usize>(); // +1: the space
         if !allow_fix() { self.restart(false); return Action::None; }
 
         self.restart(false);
         self.behind = text.clone();
         self.last_active = Some(t);
-        self.last_fix = Some(LastFix { at_ms: now_ms, orig_layout: active, original_text, fixed_chars, ignore_keys });
+        self.last_fix = Some(LastFix { orig_layout: active, original_text, fixed_chars, ignore_keys });
         Action::Fix(Fix { backspaces, text, target: t })
     }
 

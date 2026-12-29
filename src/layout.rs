@@ -1,6 +1,7 @@
 //! A keyboard layout = (mac virtual keycode, shift?) -> char, plus its language.
 pub const KC_SPACE: u16 = 49;
 pub const KC_DELETE: u16 = 51;
+pub const KC_Z: u16 = 6;
 
 #[derive(Clone, Debug)]
 pub struct Layout {
